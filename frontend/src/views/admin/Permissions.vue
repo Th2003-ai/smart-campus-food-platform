@@ -62,8 +62,9 @@
           </template>
         </el-table-column>
         <el-table-column prop="lastLoginTime" label="最近登录" min-width="170" />
-        <el-table-column label="操作" width="260" align="center">
+        <el-table-column label="操作" width="340" align="center">
           <template #default="{ row }">
+            <el-button link type="success" size="small" @click="openUserPerm(row)">个人权限</el-button>
             <el-button link type="primary" size="small" @click="toggleStatus(row)">
               {{ row.status === 0 ? '启用' : '停用' }}
             </el-button>
@@ -77,6 +78,51 @@
         新增成员默认密码 <code class="code">Campus@2026</code>。
       </div>
     </el-card>
+
+    <!-- 个人权限（仿禅道：角色授权 + 个人覆盖，DENY 优先） -->
+    <el-dialog
+      v-model="userPermVisible"
+      :title="`个人权限 - ${userPermUser?.username || ''}`"
+      width="680px"
+    >
+      <div class="user-perm-head">
+        <span>角色：<b>{{ userPermUser?.roleName }}</b></span>
+        <span class="perm-tip">
+          「禁用」优先于角色授权，只影响此账号；「允许」可额外授予角色没有的权限。
+        </span>
+      </div>
+      <el-table
+        :data="userPermRows"
+        size="small"
+        border
+        max-height="420"
+        v-loading="userPermLoading"
+      >
+        <el-table-column prop="code" label="权限码" width="190" />
+        <el-table-column label="角色授权" width="90" align="center">
+          <template #default="{ row }">
+            <el-tag :type="row.roleHas ? 'success' : 'info'" size="small">
+              {{ row.roleHas ? '有' : '无' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="个人设置" align="center">
+          <template #default="{ row }">
+            <el-radio-group v-model="row.state" size="small">
+              <el-radio-button label="ROLE">跟随角色</el-radio-button>
+              <el-radio-button label="ALLOW">允许</el-radio-button>
+              <el-radio-button label="DENY">禁用</el-radio-button>
+            </el-radio-group>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button @click="userPermVisible = false">取消</el-button>
+        <el-button type="primary" :loading="userPermSaving" @click="saveUserPerm">
+          保存个人权限
+        </el-button>
+      </template>
+    </el-dialog>
 
     <!-- 新增成员 -->
     <el-dialog v-model="createVisible" title="新增成员" width="420px">
@@ -133,12 +179,15 @@ import {
   permUsers,
   resetUserPassword,
   saveRolePerms,
+  saveUserPerms,
   updateUserRole,
   updateUserStatus,
+  userPermMatrix,
   type CreateUserParams,
   type PermMatrix,
   type RolePermItem,
-  type SysUserRow
+  type SysUserRow,
+  type UserPermState
 } from '@/api/permission'
 
 /** 权限码 → 中文说明（未列出的按权限码原样展示） */
@@ -206,6 +255,68 @@ const createForm = reactive<CreateUserParams>({
 const resetVisible = ref(false)
 const resetTarget = ref<SysUserRow | null>(null)
 const resetPassword = ref('')
+
+/* ---------------- 个人权限（角色 + 个人覆盖） ---------------- */
+interface UserPermRowState {
+  code: string
+  state: UserPermState
+  roleHas: boolean
+}
+
+const userPermVisible = ref(false)
+const userPermLoading = ref(false)
+const userPermSaving = ref(false)
+const userPermUser = ref<{ id: string; username: string; role: string; roleName: string } | null>(null)
+const userPermRows = ref<UserPermRowState[]>([])
+
+/** 打开某个成员的个人权限矩阵 */
+async function openUserPerm(row: SysUserRow) {
+  userPermVisible.value = true
+  userPermLoading.value = true
+  userPermUser.value = null
+  userPermRows.value = []
+  try {
+    const res = await userPermMatrix(row.id)
+    userPermUser.value = {
+      id: res.user.id,
+      username: res.user.username,
+      role: res.user.role,
+      roleName: res.user.roleName
+    }
+    userPermRows.value = res.perms.map((p) => ({
+      code: p.code,
+      // NONE：角色没有、个人也没覆盖，等价于“跟随角色”
+      state: (p.state === 'NONE' ? 'ROLE' : p.state) as UserPermState,
+      roleHas: !!p.roleHas
+    }))
+  } catch {
+    // 拦截器已提示
+  } finally {
+    userPermLoading.value = false
+  }
+}
+
+/** 保存个人权限：只提交非“跟随角色”的覆盖项 */
+async function saveUserPerm() {
+  if (!userPermUser.value) {
+    return
+  }
+  const items = userPermRows.value
+    .filter((r) => r.state !== 'ROLE')
+    .map((r) => ({ permission: r.code, effect: r.state }))
+  userPermSaving.value = true
+  try {
+    await saveUserPerms(userPermUser.value.id, items)
+    ElMessage.success(
+      `已保存 ${userPermUser.value.username} 的个人权限（${items.length} 项覆盖）`
+    )
+    userPermVisible.value = false
+  } catch {
+    // 拦截器已提示
+  } finally {
+    userPermSaving.value = false
+  }
+}
 
 function roleText(role: string) {
   // 优先用 sys_role 里的名称（新增角色自动生效），再回退到内置兜底表
@@ -394,5 +505,17 @@ onMounted(async () => {
   margin-top: 10px;
   font-size: 12px;
   color: #909399;
+}
+.user-perm-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: #4b5563;
+}
+.perm-tip {
+  color: #909399;
+  font-size: 12px;
 }
 </style>

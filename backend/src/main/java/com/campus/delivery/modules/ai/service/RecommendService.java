@@ -60,7 +60,13 @@ public class RecommendService {
     public Map<String, Object> recommend(String userId, String scene, Integer limit) {
         int size = limit == null ? RESULT_LIMIT : limit;
         String cacheKey = RedisKeys.AI_RECOMMEND + userId + ":" + scene;
-        Object cached = redisTemplate.opsForValue().get(cacheKey);
+        Object cached = null;
+        try {
+            cached = redisTemplate.opsForValue().get(cacheKey);
+        } catch (Exception e) {
+            // Redis 不可用不应阻断首页：推荐是读路径，降级为实时计算即可
+            log.warn("读取推荐缓存失败，改为实时计算: key={}, err={}", cacheKey, e.getMessage());
+        }
         if (cached instanceof Map) {
             return (Map<String, Object>) cached;
         }
@@ -113,7 +119,12 @@ public class RecommendService {
         result.put("scene", scene);
         result.put("modelVersion", llmClient.modelVersion());
 
-        redisTemplate.opsForValue().set(cacheKey, result, CACHE_MINUTES, TimeUnit.MINUTES);
+        try {
+            redisTemplate.opsForValue().set(cacheKey, result, CACHE_MINUTES, TimeUnit.MINUTES);
+        } catch (Exception e) {
+            // 回填失败只影响下次是否命中缓存，不影响本次返回
+            log.warn("写推荐缓存失败，忽略: key={}, err={}", cacheKey, e.getMessage());
+        }
         // TODO(成员1)：把推荐结果写入 recommend_record（含输入、解析条件、菜品ID、模型版本、校验状态）
         return result;
     }

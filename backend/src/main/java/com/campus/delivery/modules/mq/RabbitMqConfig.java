@@ -6,6 +6,7 @@ import org.springframework.amqp.core.DirectExchange;
 import org.springframework.amqp.core.Queue;
 import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.amqp.support.converter.MessageConverter;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -16,6 +17,7 @@ import org.springframework.context.annotation.Configuration;
  * 消息以 JSON 传输，管理界面里能直接看到可读内容，方便演示排查。
  */
 @Configuration
+@ConditionalOnProperty(prefix = "campus.mq.rabbit", name = "enabled", havingValue = "true")
 public class RabbitMqConfig {
 
     /** 订单创建队列（持久化） */

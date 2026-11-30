@@ -65,6 +65,17 @@
               >
                 评价
               </el-button>
+              <el-button size="small" text @click="openChat(vo.order.id, 'MERCHANT')">
+                联系商家
+              </el-button>
+              <el-button
+                size="small"
+                text
+                :disabled="!vo.order.riderId"
+                @click="openChat(vo.order.id, 'RIDER')"
+              >
+                联系骑手
+              </el-button>
               <el-button size="small" text type="primary" @click="router.push(`/student/orders/${vo.order.id}`)">
                 详情
               </el-button>
@@ -127,6 +138,14 @@
         <el-button type="primary" :loading="reviewSubmitting" @click="onSubmitReview">提交评价</el-button>
       </template>
     </el-dialog>
+
+    <!-- 订单聊天：联系商家 / 联系骑手（单聊）+ 可申请平台客服介入 -->
+    <OrderChat
+      v-model="chatVisible"
+      :order-id="chatOrderId"
+      :thread="chatThread"
+      :title="chatTitle"
+    />
   </div>
 </template>
 
@@ -138,6 +157,7 @@ import type { UploadUserFile } from 'element-plus'
 
 import { cancelOrder, listMyOrders, type OrderVO } from '@/api/order'
 import { submitReview } from '@/api/review'
+import { dmThread } from '@/api/chat'
 import { batchUpload } from '@/api/file'
 import {
   canCancelOrder,
@@ -148,8 +168,21 @@ import {
   orderStatusText
 } from '@/utils/dict'
 import { dishCover } from '@/utils/image'
+import OrderChat from '@/components/OrderChat.vue'
 
 const router = useRouter()
+
+const chatVisible = ref(false)
+const chatOrderId = ref('')
+const chatThread = ref('')
+const chatTitle = ref('订单沟通')
+
+function openChat(orderId: string, peerRole: 'MERCHANT' | 'RIDER') {
+  chatOrderId.value = orderId
+  chatThread.value = dmThread(orderId, 'STUDENT', peerRole)
+  chatTitle.value = peerRole === 'MERCHANT' ? '联系商家' : '联系骑手'
+  chatVisible.value = true
+}
 
 const status = ref<number | undefined>(undefined)
 const orders = ref<OrderVO[]>([])

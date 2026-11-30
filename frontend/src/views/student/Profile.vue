@@ -114,7 +114,7 @@
           <el-input v-model="addrForm.phone" maxlength="11" />
         </el-form-item>
         <el-form-item label="校区" prop="campusArea">
-          <el-input v-model="addrForm.campusArea" placeholder="如 主校区" />
+          <el-input v-model="addrForm.campusArea" placeholder="如 四川师范大学成龙校区" />
         </el-form-item>
         <el-form-item label="楼栋" prop="building">
           <el-input v-model="addrForm.building" placeholder="如 8号宿舍楼" />

@@ -55,6 +55,12 @@ public class Shop implements Serializable {
 
     private Integer monthlySales;
 
+    /** 纬度（GCJ-02，骑手地图用） */
+    private BigDecimal lat;
+
+    /** 经度（GCJ-02，骑手地图用） */
+    private BigDecimal lng;
+
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;

@@ -56,6 +56,20 @@
         </el-descriptions-item>
       </el-descriptions>
 
+      <el-card
+        v-if="vo.order.riderId && vo.order.orderStatus !== 5"
+        shadow="never"
+        class="block"
+      >
+        <template #header>
+          <div class="header">
+            <span>骑手位置</span>
+            <span class="text-muted">骑手接单后每 5 秒刷新</span>
+          </div>
+        </template>
+        <DeliveryMap :order-id="vo.order.id" height="340px" />
+      </el-card>
+
       <div class="section-title">商品明细</div>
       <div class="item-list">
         <div v-for="item in vo.items" :key="item.id" class="item-row">
@@ -92,6 +106,18 @@
           确认取餐
         </el-button>
         <el-button
+          v-if="vo"
+          @click="openChat('MERCHANT')"
+        >
+          联系商家
+        </el-button>
+        <el-button
+          v-if="vo && vo.order.riderId"
+          @click="openChat('RIDER')"
+        >
+          联系骑手
+        </el-button>
+        <el-button
           v-if="canReviewOrder(vo.order.orderStatus)"
           type="primary"
           @click="router.push('/student/orders')"
@@ -99,6 +125,14 @@
           去评价
         </el-button>
       </div>
+
+      <OrderChat
+        v-if="vo"
+        v-model="chatVisible"
+        :order-id="vo.order.id"
+        :thread="chatThread"
+        :title="chatTitle"
+      />
     </el-card>
 
     <el-empty v-else-if="!loading" description="订单不存在或无权查看" />
@@ -111,6 +145,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 import { cancelOrder, confirmSelfPickup, getOrderDetail, type OrderVO } from '@/api/order'
+import DeliveryMap from '@/components/DeliveryMap.vue'
 import {
   canCancelOrder,
   canConfirmPickup,
@@ -123,6 +158,18 @@ import {
   payStatusText
 } from '@/utils/dict'
 import { dishCover } from '@/utils/image'
+import { dmThread } from '@/api/chat'
+import OrderChat from '@/components/OrderChat.vue'
+
+const chatVisible = ref(false)
+const chatThread = ref('')
+const chatTitle = ref('订单沟通')
+
+function openChat(peerRole: 'MERCHANT' | 'RIDER') {
+  chatThread.value = dmThread(orderId, 'STUDENT', peerRole)
+  chatTitle.value = peerRole === 'MERCHANT' ? '联系商家' : '联系骑手'
+  chatVisible.value = true
+}
 
 const route = useRoute()
 const router = useRouter()

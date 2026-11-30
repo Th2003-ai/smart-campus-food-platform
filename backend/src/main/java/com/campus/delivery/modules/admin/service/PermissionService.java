@@ -5,9 +5,12 @@ import com.campus.delivery.common.api.ResultCode;
 import com.campus.delivery.common.constant.RedisKeys;
 import com.campus.delivery.common.exception.BusinessException;
 import com.campus.delivery.modules.admin.dto.RolePermItem;
+import com.campus.delivery.modules.admin.dto.UserPermItem;
 import com.campus.delivery.modules.admin.entity.SysRole;
 import com.campus.delivery.modules.admin.entity.SysRolePermission;
+import com.campus.delivery.modules.admin.entity.SysUserPermission;
 import com.campus.delivery.modules.admin.mapper.SysRolePermissionMapper;
+import com.campus.delivery.modules.admin.mapper.SysUserPermissionMapper;
 import com.campus.delivery.modules.user.entity.SysUser;
 import com.campus.delivery.modules.user.mapper.SysUserMapper;
 import com.campus.delivery.security.UserContext;
@@ -22,6 +25,7 @@ import org.springframework.util.StringUtils;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -49,6 +53,22 @@ public class PermissionService {
     /** 数据范围枚举值 */
     private static final List<String> SCOPES = List.of("ALL", "SHOP", "SELF");
 
+    /**
+     * 权限码全集：矩阵的列固定为这份清单。
+     *
+     * <p>不能只从 sys_role_permission 里取现有值——某个码一旦被所有角色撤销，
+     * 它就会从矩阵里消失，管理员再也勾不回来。库里出现的新码仍然会并入（见 matrix()）。
+     */
+    private static final List<String> ALL_PERMS = List.of(
+            "admin:all",
+            "ai:business", "ai:use",
+            "delivery:transit",
+            "dish:read", "dish:write",
+            "order:read", "order:transit", "order:write",
+            "review:reply", "review:write",
+            "rider:grab", "rider:hall",
+            "shop:read");
+
     /** 管理员通配码，拥有它等于拥有一切权限（与前端 PERM_WILDCARD 一致） */
     public static final String WILDCARD = "admin:all";
 
@@ -61,6 +81,7 @@ public class PermissionService {
     private static final Duration PERM_CACHE_TTL = Duration.ofMinutes(30);
 
     private final SysRolePermissionMapper rolePermissionMapper;
+    private final SysUserPermissionMapper userPermissionMapper;
     private final SysUserMapper sysUserMapper;
     private final RedisTemplate<String, Object> redisTemplate;
     /** 角色字典：角色来自 sys_role 表，不再写死 */
@@ -94,8 +115,8 @@ public class PermissionService {
                         .orderByAsc(SysRolePermission::getRole)
                         .orderByAsc(SysRolePermission::getPermission));
 
-        // 权限码全集：以现有授权为准（这几个码就是业务动作的枚举）
-        TreeSet<String> perms = new TreeSet<>();
+        // 权限码全集：固定清单打底，库里出现的新码并入（新码不必改代码也能显示）
+        TreeSet<String> perms = new TreeSet<>(ALL_PERMS);
         // 角色 → (权限码 → 数据范围)
         Map<String, Map<String, String>> granted = new LinkedHashMap<>();
         for (String role : roleCodes) {
@@ -185,12 +206,22 @@ public class PermissionService {
         return perms;
     }
 
-    /** 是否拥有所需权限之一（{@code admin:all} 通配） */
+    /** 是否拥有所需权限之一（角色维度，兼容旧调用；不含个人覆盖） */
     public boolean hasPerm(String role, String[] required) {
+        return hasPerm(null, role, required);
+    }
+
+    /**
+     * 是否拥有所需权限之一（用户维度）。
+     *
+     * <p>最终权限 = 角色权限 + 个人 ALLOW - 个人 DENY，DENY 优先；
+     * {@code admin:all} 仍然通配。
+     */
+    public boolean hasPerm(String userId, String role, String[] required) {
         if (required == null || required.length == 0) {
             return true;
         }
-        Set<String> owned = permsOf(role);
+        Set<String> owned = effectivePerms(userId, role);
         if (owned.contains(WILDCARD)) {
             return true;
         }
@@ -200,6 +231,155 @@ public class PermissionService {
             }
         }
         return false;
+    }
+
+    /**
+     * 用户最终权限集合：角色权限 + 个人 ALLOW - 个人 DENY（DENY 优先）。
+     *
+     * <p>缓存 auth:perm:user:{userId}，TTL 30 分钟；管理端保存角色授权/个人权限时主动失效。
+     * 缓存值用 Map 包一层 {@code {perms:[...]}}，这样“空集合”也能被正确缓存。
+     */
+    public Set<String> effectivePerms(String userId, String role) {
+        Set<String> owned = new LinkedHashSet<>(permsOf(role));
+        if (!StringUtils.hasText(userId)) {
+            return owned;
+        }
+        String key = RedisKeys.USER_PERMISSION + userId;
+        try {
+            Object cached = redisTemplate.opsForValue().get(key);
+            if (cached instanceof Map<?, ?> map && map.get("perms") instanceof Collection<?> collection) {
+                return toStringSet(collection);
+            }
+        } catch (Exception e) {
+            log.warn("读取用户权限缓存失败，降级查库: userId={}, err={}", userId, e.getMessage());
+        }
+
+        List<SysUserPermission> overrides = userPermissionMapper.selectList(
+                new LambdaQueryWrapper<SysUserPermission>().eq(SysUserPermission::getUserId, userId));
+        for (SysUserPermission row : overrides) {
+            if (row == null || !StringUtils.hasText(row.getPermission())) {
+                continue;
+            }
+            if ("DENY".equalsIgnoreCase(row.getEffect())) {
+                owned.remove(row.getPermission());
+            } else {
+                owned.add(row.getPermission());
+            }
+        }
+
+        try {
+            Map<String, Object> cache = new HashMap<>(2);
+            cache.put("perms", new ArrayList<>(owned));
+            cache.put("role", role);
+            redisTemplate.opsForValue().set(key, cache, PERM_CACHE_TTL);
+        } catch (Exception e) {
+            log.debug("回填用户权限缓存失败（忽略）: userId={}, err={}", userId, e.getMessage());
+        }
+        return owned;
+    }
+
+    /**
+     * 个人权限矩阵：每个权限码的最终状态。
+     *
+     * <p>state：{@code ROLE} 跟随角色、{@code ALLOW} 个人额外授权、
+     * {@code DENY} 个人禁用、{@code NONE} 无权限。
+     */
+    public Map<String, Object> userMatrix(String userId) {
+        SysUser user = requireUser(userId);
+        Set<String> rolePerms = permsOf(user.getRole());
+
+        Map<String, String> overrides = new LinkedHashMap<>();
+        for (SysUserPermission row : userPermissionMapper.selectList(
+                new LambdaQueryWrapper<SysUserPermission>().eq(SysUserPermission::getUserId, userId))) {
+            if (row != null && StringUtils.hasText(row.getPermission())) {
+                overrides.put(row.getPermission(),
+                        "DENY".equalsIgnoreCase(row.getEffect()) ? "DENY" : "ALLOW");
+            }
+        }
+
+        TreeSet<String> codes = new TreeSet<>(ALL_PERMS);
+        codes.addAll(rolePerms);
+        codes.addAll(overrides.keySet());
+
+        List<Map<String, Object>> perms = new ArrayList<>();
+        for (String code : codes) {
+            String override = overrides.get(code);
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("code", code);
+            item.put("state", override != null ? override
+                    : (rolePerms.contains(code) ? "ROLE" : "NONE"));
+            item.put("roleHas", rolePerms.contains(code));
+            perms.add(item);
+        }
+
+        Map<String, Object> info = new LinkedHashMap<>();
+        info.put("id", user.getId());
+        info.put("username", user.getUsername());
+        info.put("nickname", user.getNickname());
+        info.put("role", user.getRole());
+        info.put("roleName", roleService.displayName(user.getRole()));
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("user", info);
+        result.put("perms", perms);
+        return result;
+    }
+
+    /**
+     * 保存个人权限：整体覆盖（先删该用户全部覆盖行，再按提交清单插入）。
+     *
+     * <p>effect 只接受 ALLOW / DENY；为空表示“跟随角色”，不写库。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void saveUserPerms(String userId, List<UserPermItem> items) {
+        requireUser(userId);
+        userPermissionMapper.delete(new LambdaQueryWrapper<SysUserPermission>()
+                .eq(SysUserPermission::getUserId, userId));
+
+        Map<String, String> normalized = new LinkedHashMap<>();
+        if (items != null) {
+            for (UserPermItem item : items) {
+                if (item == null || !StringUtils.hasText(item.permission())) {
+                    continue;
+                }
+                String effect = item.effect() == null ? "" : item.effect().trim().toUpperCase();
+                if (!"ALLOW".equals(effect) && !"DENY".equals(effect)) {
+                    continue;
+                }
+                normalized.put(item.permission().trim(), effect);
+            }
+        }
+        for (Map.Entry<String, String> entry : normalized.entrySet()) {
+            SysUserPermission row = new SysUserPermission();
+            row.setUserId(userId);
+            row.setPermission(entry.getKey());
+            row.setEffect(entry.getValue());
+            userPermissionMapper.insert(row);
+        }
+        evictUserCache(userId);
+        log.info("保存个人权限: userId={}, 覆盖项={}", userId, normalized.size());
+    }
+
+    /** 清掉某用户的最终权限缓存（改角色或个人权限后调用） */
+    public void evictUserCache(String userId) {
+        if (!StringUtils.hasText(userId)) {
+            return;
+        }
+        try {
+            redisTemplate.delete(RedisKeys.USER_PERMISSION + userId);
+        } catch (Exception e) {
+            log.debug("清理用户权限缓存失败（忽略）: userId={}, err={}", userId, e.getMessage());
+        }
+    }
+
+    private Set<String> toStringSet(Collection<?> collection) {
+        Set<String> result = new LinkedHashSet<>();
+        for (Object item : collection) {
+            if (item != null) {
+                result.add(String.valueOf(item));
+            }
+        }
+        return result;
     }
 
     /** 清掉某角色的权限缓存（管理员改了授权后调用） */
@@ -225,6 +405,8 @@ public class PermissionService {
         SysUser user = requireUser(userId);
         user.setRole(normalized);
         sysUserMapper.updateById(user);
+        // 角色变了，个人权限的最终集合也变了
+        evictUserCache(userId);
     }
 
     /** 新增成员：账号唯一，密码缺省用 {@link #DEFAULT_PASSWORD} */

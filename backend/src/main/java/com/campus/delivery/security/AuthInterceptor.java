@@ -159,9 +159,10 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (loginUser == null) {
             throw new BusinessException(ResultCode.UNAUTHORIZED);
         }
-        if (!permissionService.hasPerm(loginUser.getRole(), requiresPerm.value())) {
-            log.warn("权限不足被拒绝: uri={}, role={}, need={}",
-                    request.getRequestURI(), loginUser.getRole(), Arrays.toString(requiresPerm.value()));
+        if (!permissionService.hasPerm(loginUser.getUserId(), loginUser.getRole(), requiresPerm.value())) {
+            log.warn("权限不足被拒绝: uri={}, user={}, role={}, need={}",
+                    request.getRequestURI(), loginUser.getUsername(), loginUser.getRole(),
+                    Arrays.toString(requiresPerm.value()));
             throw new BusinessException(ResultCode.FORBIDDEN);
         }
     }

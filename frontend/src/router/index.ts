@@ -94,6 +94,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '智能客服' }
       },
       {
+        path: 'messages',
+        name: 'StudentMessages',
+        component: () => import('@/views/student/Messages.vue'),
+        meta: { title: '消息' }
+      },
+      {
         path: 'profile',
         name: 'StudentProfile',
         component: () => import('@/views/student/Profile.vue'),
@@ -144,6 +150,18 @@ const routes: RouteRecordRaw[] = [
         name: 'MerchantAiReport',
         component: () => import('@/views/merchant/AiReport.vue'),
         meta: { title: 'AI 经营助手' }
+      },
+      {
+        path: 'analytics',
+        name: 'MerchantAnalytics',
+        component: () => import('@/views/merchant/Analytics.vue'),
+        meta: { title: '经营分析' }
+      },
+      {
+        path: 'stock',
+        name: 'MerchantStock',
+        component: () => import('@/views/merchant/Stock.vue'),
+        meta: { title: '库存管理' }
       }
     ]
   },
@@ -232,6 +250,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '客服工单' }
       },
       {
+        path: 'support',
+        name: 'AdminSupport',
+        component: () => import('@/views/admin/Support.vue'),
+        meta: { title: '客服工作台' }
+      },
+      {
         path: 'config',
         name: 'AdminConfig',
         component: () => import('@/views/admin/Config.vue'),
@@ -254,6 +278,12 @@ const routes: RouteRecordRaw[] = [
         name: 'AdminPermissions',
         component: () => import('@/views/admin/Permissions.vue'),
         meta: { title: '角色权限' }
+      },
+      {
+        path: 'groups',
+        name: 'AdminGroups',
+        component: () => import('@/views/admin/Groups.vue'),
+        meta: { title: '用户组权限' }
       }
     ]
   },

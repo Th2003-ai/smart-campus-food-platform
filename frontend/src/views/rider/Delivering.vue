@@ -57,10 +57,20 @@
             >
               确认送达
             </el-button>
+            <el-button size="small" text @click="openChat(o.id)">聊天</el-button>
+            <el-button size="small" text @click="openMap(o.id)">地图</el-button>
           </div>
         </div>
       </div>
     </el-card>
+
+    <!-- 订单实时聊天（骑手 ↔ 学生 ↔ 商户） -->
+    <OrderChat v-model="chatVisible" :order-id="chatOrderId" title="订单沟通" />
+
+    <!-- 配送路线地图 -->
+    <el-dialog v-model="mapVisible" title="配送路线" width="760px">
+      <DeliveryMap v-if="mapOrderId" :order-id="mapOrderId" height="440px" />
+    </el-dialog>
   </div>
 </template>
 
@@ -71,6 +81,24 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import type { Order } from '@/api/order'
 import { deliverOrder, listRiderOrders, pickupOrder } from '@/api/rider'
 import { money } from '@/utils/dict'
+import OrderChat from '@/components/OrderChat.vue'
+import DeliveryMap from '@/components/DeliveryMap.vue'
+
+const chatVisible = ref(false)
+const chatOrderId = ref('')
+
+const mapVisible = ref(false)
+const mapOrderId = ref('')
+
+function openMap(orderId: string) {
+  mapOrderId.value = orderId
+  mapVisible.value = true
+}
+
+function openChat(orderId: string) {
+  chatOrderId.value = orderId
+  chatVisible.value = true
+}
 
 const tab = ref('2')
 const orders = ref<Order[]>([])
