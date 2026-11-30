@@ -14,9 +14,8 @@
     "allowImportingTsExtensions": true,
     "isolatedModules": true,
     "useDefineForClassFields": true,
-    "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["./src/*"]
     },
     "types": ["vite/client", "node"]
   },
