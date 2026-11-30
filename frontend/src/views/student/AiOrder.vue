@@ -66,11 +66,11 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { nextTick, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 
-import { aiOrder } from '@/api/ai'
+import { aiOrder, streamAiOrder } from '@/api/ai'
 import { addToCart } from '@/api/cart'
 import type { Dish } from '@/api/dish'
 import { useCartStore } from '@/store/cart'
@@ -101,19 +101,47 @@ async function onSend() {
   messages.value.push({ role: 'user', text })
   message.value = ''
   loading.value = true
+
+  // 先占位一条 AI 气泡：模型吐出的推荐语逐字追加，菜品等 done 事件到了再补
+  const answer = reactive<ChatMessage>({ role: 'ai', text: '' })
+  messages.value.push(answer)
+
   try {
-    const res = await aiOrder({ message: text, sessionId: sessionId.value || undefined, limit: 6 })
-    // 多轮对话：把后端返回的 sessionId 带回去，才能形成上下文
-    sessionId.value = res.sessionId || sessionId.value
-    messages.value.push({
-      role: 'ai',
-      text: res.reply || '为你推荐以下菜品',
-      dishes: (res.dishes as Dish[]) || [],
-      conditions: Object.entries(res.conditions || {}).map(([k, v]) => `${k}：${v}`),
-      fallback: !!res.fallback
-    })
+    await streamAiOrder(
+      { message: text, sessionId: sessionId.value || undefined, limit: 6 },
+      {
+        onDelta: (delta) => {
+          answer.text += delta
+        },
+        onDone: (data) => {
+          sessionId.value = String(data.sessionId || sessionId.value)
+          answer.text = String(data.reply || answer.text || '为你推荐以下菜品')
+          answer.dishes = (data.dishes as Dish[]) || []
+          answer.conditions = Object.entries((data.conditions as Record<string, string>) || {}).map(
+            ([k, v]) => `${k}：${v}`
+          )
+          answer.fallback = !!data.fallback
+        },
+        onError: (msg) => {
+          answer.text = msg
+        }
+      }
+    )
+    if (!answer.text) {
+      answer.text = '为你推荐以下菜品'
+    }
   } catch {
-    messages.value.push({ role: 'ai', text: 'AI 服务暂时不可用，请稍后再试' })
+    // 流式失败退回普通接口
+    try {
+      const res = await aiOrder({ message: text, sessionId: sessionId.value || undefined, limit: 6 })
+      sessionId.value = res.sessionId || sessionId.value
+      answer.text = res.reply || '为你推荐以下菜品'
+      answer.dishes = (res.dishes as Dish[]) || []
+      answer.conditions = Object.entries(res.conditions || {}).map(([k, v]) => `${k}：${v}`)
+      answer.fallback = !!res.fallback
+    } catch {
+      answer.text = 'AI 服务暂时不可用，请稍后再试'
+    }
   } finally {
     loading.value = false
     await nextTick()

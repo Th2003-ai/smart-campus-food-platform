@@ -70,9 +70,9 @@ function handleUnauthorized() {
   window.location.hash = `/login?redirect=${redirect}`
 }
 
-/** GET：返回值直接是后端 Result.data */
-export function get<T>(url: string, params?: Record<string, unknown>): Promise<T> {
-  return service.get(url, { params }) as unknown as Promise<T>
+/** GET：返回值直接是后端 Result.data；config 可用于单独设置超时等 */
+export function get<T>(url: string, params?: Record<string, unknown>, config?: AxiosRequestConfig): Promise<T> {
+  return service.get(url, { ...config, params }) as unknown as Promise<T>
 }
 
 export function post<T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T> {

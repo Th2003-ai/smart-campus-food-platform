@@ -48,9 +48,9 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, ref } from 'vue'
+import { nextTick, reactive, ref } from 'vue'
 
-import { chat, clearChatContext } from '@/api/ai'
+import { chat, clearChatContext, streamChat } from '@/api/ai'
 
 interface ChatMessage {
   role: 'user' | 'ai'
@@ -85,19 +85,45 @@ async function onSend() {
   message.value = ''
   loading.value = true
   await scrollBottom()
+
+  // 先占位一条 AI 气泡，模型每吐一段就往里追加（打字机效果）
+  const answer = reactive<ChatMessage>({ role: 'ai', text: '' })
+  messages.value.push(answer)
+
   try {
-    const res = await chat({ message: text, sessionId: sessionId.value || undefined })
-    // 多轮上下文：必须回传 sessionId，后端用它从 Redis 取最近若干轮对话
-    sessionId.value = res.sessionId || sessionId.value
-    messages.value.push({
-      role: 'ai',
-      text: res.answer || '抱歉，我没有理解你的问题',
-      knowledge: (res.knowledge as string[]) || [],
-      needTicket: !!res.needTicket,
-      fallback: !!res.fallback
-    })
+    await streamChat(
+      { message: text, sessionId: sessionId.value || undefined },
+      {
+        onDelta: (delta) => {
+          answer.text += delta
+          scrollBottom()
+        },
+        onDone: (data) => {
+          sessionId.value = String(data.sessionId || sessionId.value)
+          answer.knowledge = (data.knowledge as string[]) || []
+          answer.needTicket = !!data.needTicket
+          answer.fallback = !!data.fallback
+        },
+        onError: (msg) => {
+          answer.text = msg
+        }
+      }
+    )
+    if (!answer.text) {
+      answer.text = '抱歉，我没有理解你的问题'
+    }
   } catch {
-    messages.value.push({ role: 'ai', text: '客服服务暂时不可用，请稍后再试' })
+    // 流式失败（浏览器不支持/代理断了）时退回普通接口，保证还能用
+    try {
+      const res = await chat({ message: text, sessionId: sessionId.value || undefined })
+      sessionId.value = res.sessionId || sessionId.value
+      answer.text = res.answer || '抱歉，我没有理解你的问题'
+      answer.knowledge = (res.knowledge as string[]) || []
+      answer.needTicket = !!res.needTicket
+      answer.fallback = !!res.fallback
+    } catch {
+      answer.text = '客服服务暂时不可用，请稍后再试'
+    }
   } finally {
     loading.value = false
     await scrollBottom()
