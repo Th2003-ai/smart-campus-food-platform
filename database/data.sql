@@ -29,7 +29,7 @@ INSERT INTO diet_profile (id, user_id, diet_goal, taste_preference, allergy_food
 ('D000000000000000000000000000001', 'U000000000000000000000000000001', 1, '清淡,不辣', '香菜,花生');
 
 INSERT INTO merchant (id, user_id, merchant_name, contact_name, contact_phone, audit_status, audit_time) VALUES
-('M000000000000000000000000000001', 'U000000000000000000000000000002', '第八食堂·二楼档口', '演示商户', '13900000001', 1, NOW());
+('M000000000000000000000000000001', 'U000000000000000000000000000002', '西苑教工餐厅', '演示商户', '13900000001', 1, NOW());
 
 INSERT INTO rider (id, user_id, real_name, vehicle_type, work_status, audit_status) VALUES
 ('R000000000000000000000000000001', 'U000000000000000000000000000003', '演示骑手', '电动车', 1, 1);
@@ -84,7 +84,7 @@ INSERT INTO shop_category (id, name, sort, status) VALUES
 INSERT INTO shop (id, merchant_id, category_id, shop_name, description, address, phone, open_time,
                   business_status, min_price, delivery_fee, delivery_time, score, monthly_sales, notice) VALUES
 ('SH0000000000000000000000000001', 'M000000000000000000000000000001', 'SC0000000000000000000000000002',
- '第八食堂·二楼档口', '校园内主营家常菜与盖浇饭，出餐快，支持宿舍楼下自取。', '第八食堂二楼 12 号窗口',
+ '西苑教工餐厅', '校园食堂·西苑，家常菜与教工窗口', '四川师范大学成龙校区西苑',
  '13900000001', '07:00-21:00', 1, 15.00, 2.00, 25, 4.80, 1260, '今日招牌菜 8 折，欢迎光临。');
 
 -- ---------------------------------------------------------------------

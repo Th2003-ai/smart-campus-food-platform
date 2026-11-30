@@ -1,6 +1,7 @@
 package com.campus.delivery.modules.mq;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.support.Acknowledgment;
 import org.springframework.stereotype.Component;
@@ -15,6 +16,7 @@ import org.springframework.stereotype.Component;
  */
 @Slf4j
 @Component
+@ConditionalOnProperty(prefix = "campus.mq.kafka", name = "enabled", havingValue = "true")
 public class KafkaOrderConsumer {
 
     @KafkaListener(

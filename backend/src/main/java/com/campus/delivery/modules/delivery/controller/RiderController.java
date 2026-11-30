@@ -7,6 +7,7 @@ import com.campus.delivery.common.api.PageResult;
 import com.campus.delivery.common.api.Result;
 import com.campus.delivery.modules.delivery.entity.Rider;
 import com.campus.delivery.modules.delivery.service.DeliveryService;
+import com.campus.delivery.modules.delivery.service.DeliveryTrackService;
 import com.campus.delivery.modules.order.entity.Order;
 import com.campus.delivery.security.RequiresRole;
 import com.campus.delivery.security.UserContext;
@@ -17,6 +18,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -36,6 +38,7 @@ import java.util.Map;
 public class RiderController {
 
     private final DeliveryService deliveryService;
+    private final DeliveryTrackService deliveryTrackService;
 
     @Operation(summary = "订单大厅", description = "可抢的待配送订单列表")
     @GetMapping("/hall")
@@ -101,6 +104,13 @@ public class RiderController {
         String riderId = currentRiderId();
         deliveryService.heartbeat(riderId);
         return Result.ok(Map.of("riderId", riderId, "online", deliveryService.isOnline(riderId)));
+    }
+
+    @Operation(summary = "上报实时位置", description = "骑手端定时上报，Redis 保存 2 分钟，供地图实时展示")
+    @PostMapping("/location")
+    public Result<Void> location(@RequestBody Map<String, Double> body) {
+        deliveryTrackService.saveLocation(currentRiderId(), body.get("lat"), body.get("lng"));
+        return Result.ok();
     }
 
     /** 当前登录账号对应的骑手ID */

@@ -78,6 +78,37 @@ export function resetUserPassword(id: string, password: string) {
   return put<void>(`/admin/perm/users/${id}/password`, { password })
 }
 
+/** 个人权限项状态：跟随角色 / 个人额外授权 / 个人禁用 / 无权限 */
+export type UserPermState = 'ROLE' | 'ALLOW' | 'DENY' | 'NONE'
+
+export interface UserPermRow {
+  code: string
+  state: UserPermState
+  /** 该权限码是否来自角色授权（用于 UI 显示“有/无”） */
+  roleHas?: boolean
+}
+
+export interface UserPermMatrix {
+  user: {
+    id: string
+    username: string
+    nickname?: string
+    role: string
+    roleName: string
+  }
+  perms: UserPermRow[]
+}
+
+/** 某个成员的个人权限矩阵（角色权限 + 个人覆盖后的状态） */
+export function userPermMatrix(id: string) {
+  return get<UserPermMatrix>(`/admin/perm/users/${id}/permissions`)
+}
+
+/** 保存个人权限：整体覆盖；effect=ALLOW 额外授权 / DENY 单独禁用 */
+export function saveUserPerms(id: string, items: Array<{ permission: string; effect: string }>) {
+  return put<void>(`/admin/perm/users/${id}/permissions`, items)
+}
+
 /**
  * 删除成员（逻辑删除）。
  *

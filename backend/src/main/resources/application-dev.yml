@@ -58,12 +58,18 @@ spring:
     # 消息确认：消费者手动 ACK，防止处理过程中宕机丢消息
     listener:
       simple:
+        # 本机没起 RabbitMQ 时不要启动监听容器，否则每 5 秒刷一次连接失败
+        # 需要演示 MQ 时：启动 RabbitMQ 并把环境变量 CAMPUS_MQ_RABBIT_ENABLED 设为 true
+        auto-startup: ${CAMPUS_MQ_RABBIT_ENABLED:false}
         acknowledge-mode: manual
         prefetch: 1
 
   # Kafka 连接（本机默认 9092；与 RabbitMQ 并行，两条链路各发一份）
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    admin:
+      # 没有 Kafka 时不要自动建 topic，否则启动阶段会反复连 9092 并刷日志
+      auto-create: ${CAMPUS_MQ_KAFKA_ENABLED:false}
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
@@ -83,6 +89,8 @@ spring:
       properties:
         spring.json.trusted.packages: com.campus.delivery.modules.mq
     listener:
+      # 同上：没起 Kafka 时不启动消费者监听
+      auto-startup: ${CAMPUS_MQ_KAFKA_ENABLED:false}
       ack-mode: manual_immediate
 
 mybatis-plus:
@@ -97,3 +105,17 @@ logging:
 campus:
   dev:
     init-demo-password: true
+  # 校园地图（高德 GCJ-02）：四川师范大学成龙校区
+  map:
+    center-lat: 30.565176
+    center-lng: 104.201600
+    customer-lat: 30.561812
+    customer-lng: 104.204659
+  # 消息队列开关：本机没装 RabbitMQ / Kafka 时保持 false，
+  # 否则监听容器会每 5 秒重连一次，把控制台刷满连接失败日志。
+  # 演示时：启动中间件后把对应环境变量设为 true（或直接改这里为 true）再重启。
+  mq:
+    rabbit:
+      enabled: ${CAMPUS_MQ_RABBIT_ENABLED:false}
+    kafka:
+      enabled: ${CAMPUS_MQ_KAFKA_ENABLED:false}

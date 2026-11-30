@@ -1,32 +1,38 @@
 <template>
-  <div class="page">
-    <!-- 搜索栏 -->
-    <el-card shadow="never">
-      <div class="search-row">
-        <el-input
-          v-model="keyword"
-          placeholder="搜索店铺名称，回车确认"
-          clearable
-          class="search-input"
-          @keyup.enter="onSearch"
-        >
-          <template #append>
-            <el-button @click="onSearch">搜索</el-button>
-          </template>
-        </el-input>
-      </div>
-    </el-card>
-
-    <!-- 个性化推荐 -->
-    <el-card v-if="recommendDishes.length" shadow="never">
-      <template #header>
-        <div class="section-header">
-          <span>为你推荐</span>
-          <span class="hint">{{ recommendReason || '基于你的饮食档案' }}</span>
+  <div class="page home">
+    <!-- 顶部欢迎区 -->
+    <section class="hero">
+      <div class="hero-main">
+        <div class="hero-greeting">今天想吃点什么？</div>
+        <div class="hero-sub">校园专送 · 预计 30 分钟送到宿舍楼下</div>
+        <div class="hero-actions">
+          <el-button type="primary" round @click="router.push('/student/ai-order')">✨ AI 帮我点</el-button>
+          <el-button round @click="router.push('/student/orders')">查看我的订单</el-button>
         </div>
-      </template>
-      <div class="dish-grid">
-        <div
+      </div>
+      <div class="hero-side">
+        <div class="hero-chip">🎓 校园专送</div>
+        <div class="hero-chip">🚀 超时赔付</div>
+        <div class="hero-chip">🎁 满 20 减 3</div>
+      </div>
+    </section>
+
+    <!-- 分类宫格 -->
+    <section class="cats">
+      <button v-for="cat in quickCats" :key="cat.label" class="cat" @click="onCategory(cat)">
+        <span class="cat-icon">{{ cat.icon }}</span>
+        <span class="cat-label">{{ cat.label }}</span>
+      </button>
+    </section>
+
+    <!-- AI 推荐 -->
+    <section v-if="recommendDishes.length" class="panel">
+      <div class="panel-head">
+        <h3>为你推荐</h3>
+        <span class="hint">{{ recommendReason || '根据你的饮食档案推荐' }}</span>
+      </div>
+      <div class="dish-row">
+        <article
           v-for="dish in recommendDishes"
           :key="dish.id"
           class="dish-card"
@@ -41,29 +47,27 @@
             <div class="dish-name">{{ dish.dishName }}</div>
             <div class="dish-meta">
               <span class="price">¥{{ money(dish.price) }}</span>
-              <span class="text-muted">月售 {{ dish.monthlySales ?? 0 }}</span>
+              <span class="muted">月售 {{ dish.monthlySales ?? 0 }}</span>
             </div>
           </div>
-        </div>
+        </article>
       </div>
-    </el-card>
+    </section>
 
-    <!-- 店铺列表 -->
-    <el-card shadow="never">
-      <template #header>
-        <div class="section-header">
-          <span>全部店铺</span>
-          <el-select v-model="sortBy" style="width: 130px" @change="reload">
-            <el-option label="按销量" value="sales" />
-            <el-option label="按评分" value="score" />
-          </el-select>
-        </div>
-      </template>
+    <!-- 附近商家 -->
+    <section id="shops" class="panel">
+      <div class="panel-head">
+        <h3>附近商家</h3>
+        <el-select v-model="sortBy" size="small" style="width: 120px">
+          <el-option label="按销量" value="sales" />
+          <el-option label="按评分" value="score" />
+        </el-select>
+      </div>
 
       <el-empty v-if="!loading && !shops.length" description="暂无营业中的店铺" />
-      <div v-else v-loading="loading" class="shop-grid">
-        <div
-          v-for="shop in shops"
+      <div v-else v-loading="loading" class="shop-list">
+        <article
+          v-for="shop in sortedShops"
           :key="shop.id"
           class="shop-card"
           @click="router.push(`/student/shop/${shop.id}`)"
@@ -79,14 +83,17 @@
             </div>
             <div class="shop-meta">
               <span class="score">★ {{ shop.score ?? '-' }}</span>
-              <span class="text-muted">月售 {{ shop.monthlySales ?? 0 }}</span>
+              <span class="muted">月售 {{ shop.monthlySales ?? 0 }}</span>
+              <span v-if="shop.deliveryTime" class="muted">约 {{ shop.deliveryTime }} 分钟</span>
             </div>
-            <div class="shop-meta text-muted">
+            <div class="shop-meta muted">
               起送 ¥{{ money(shop.minPrice) }} · 配送 ¥{{ money(shop.deliveryFee) }}
-              <span v-if="shop.deliveryTime"> · 约 {{ shop.deliveryTime }} 分钟</span>
             </div>
           </div>
-        </div>
+          <el-button type="primary" round size="small" class="shop-cta" @click.stop="router.push(`/student/shop/${shop.id}`)">
+            进店
+          </el-button>
+        </article>
       </div>
 
       <el-pagination
@@ -98,12 +105,12 @@
         class="pager"
         @current-change="loadShops"
       />
-    </el-card>
+    </section>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { recommend } from '@/api/ai'
@@ -122,6 +129,34 @@ const page = reactive({ pageNum: 1, pageSize: 8, total: 0 })
 
 const recommendDishes = ref<Dish[]>([])
 const recommendReason = ref('')
+
+/** 快捷分类：点击后跳到搜索页；keyword 为空则滚到店铺列表 */
+const quickCats = [
+  { icon: '🍚', label: '盖饭', keyword: '盖饭' },
+  { icon: '🍜', label: '面食', keyword: '面' },
+  { icon: '🍔', label: '快餐', keyword: '汉堡' },
+  { icon: '🍢', label: '小吃', keyword: '小吃' },
+  { icon: '🥤', label: '饮品', keyword: '奶茶' },
+  { icon: '🍰', label: '甜点', keyword: '甜' },
+  { icon: '🥗', label: '轻食', keyword: '沙拉' },
+  { icon: '🧭', label: '全部', keyword: '' }
+]
+
+const sortedShops = computed(() => {
+  const list = [...shops.value]
+  if (sortBy.value === 'score') {
+    return list.sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+  }
+  return list.sort((a, b) => (b.monthlySales ?? 0) - (a.monthlySales ?? 0))
+})
+
+function onCategory(cat: { label: string; keyword: string }) {
+  if (!cat.keyword) {
+    document.getElementById('shops')?.scrollIntoView({ behavior: 'smooth' })
+    return
+  }
+  router.push({ path: '/student/search', query: { keyword: cat.keyword } })
+}
 
 async function loadShops() {
   loading.value = true
@@ -143,7 +178,6 @@ async function loadShops() {
 /** AI 推荐位属于可降级内容：失败就不展示，不影响首页其它部分 */
 async function loadRecommend() {
   try {
-    // 后端返回 Map：{ dishes, reason, coldStart, scene, modelVersion }
     const res = await recommend('HOME', 6)
     recommendDishes.value = (res.dishes as Dish[]) || []
     recommendReason.value = (res.reason as string) || ''
@@ -157,11 +191,6 @@ function reload() {
   loadShops()
 }
 
-function onSearch() {
-  page.pageNum = 1
-  loadShops()
-}
-
 onMounted(() => {
   loadShops()
   loadRecommend()
@@ -169,53 +198,128 @@ onMounted(() => {
 </script>
 
 <style scoped>
-.page {
+.home {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 18px;
 }
-.search-row {
-  display: flex;
-  justify-content: center;
-}
-.search-input {
-  max-width: 520px;
-}
-.section-header {
+
+/* ---------- 欢迎区 ---------- */
+.hero {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 20px;
+  padding: 26px 28px;
+  border-radius: 18px;
+  background: linear-gradient(120deg, #eef3ff 0%, #f7f9ff 60%, #ffffff 100%);
+  border: 1px solid #e6ecfb;
+}
+.hero-greeting {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+}
+.hero-sub {
+  margin-top: 8px;
+  color: #6b7280;
+  font-size: 14px;
+}
+.hero-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+}
+.hero-side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.hero-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #fff;
+  border: 1px solid #e6ecfb;
+  color: #4b5563;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* ---------- 分类宫格 ---------- */
+.cats {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 10px;
+  padding: 16px;
+  background: #fff;
+  border-radius: 16px;
+  border: 1px solid #eef0f3;
+}
+.cat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 4px;
+  border: none;
+  background: transparent;
+  border-radius: 12px;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.cat:hover {
+  background: #f5f7fb;
+}
+.cat-icon {
+  font-size: 24px;
+}
+.cat-label {
+  font-size: 12px;
+  color: #4b5563;
+}
+
+/* ---------- 通用面板 ---------- */
+.panel {
+  padding: 18px 20px;
+  background: #fff;
+  border-radius: 16px;
+  border: 1px solid #eef0f3;
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.panel-head h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
 }
 .hint {
   font-size: 12px;
-  color: #909399;
-  font-weight: normal;
+  color: #9aa0a6;
 }
-.shop-grid {
+
+/* ---------- 推荐菜品 ---------- */
+.dish-row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 14px;
-  min-height: 80px;
-}
-.shop-card {
-  display: flex;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 12px;
-  padding: 12px;
-  border: 1px solid #ebeef5;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: box-shadow 0.2s;
 }
-.shop-card:hover {
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
-}
-.shop-thumb,
-.dish-thumb {
-  width: 64px;
-  height: 64px;
-  flex-shrink: 0;
-  border-radius: 6px;
+.dish-card {
+  border: 1px solid #eef0f3;
+  border-radius: 12px;
   overflow: hidden;
+  cursor: pointer;
+  transition: box-shadow 0.2s, transform 0.2s;
+}
+.dish-card:hover {
+  box-shadow: 0 8px 20px rgba(31, 35, 41, 0.08);
+  transform: translateY(-1px);
+}
+.dish-thumb {
+  height: 96px;
   background: #f5f7fa;
 }
 .thumb-img {
@@ -230,53 +334,8 @@ onMounted(() => {
   justify-content: center;
   font-size: 26px;
 }
-.shop-body {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.shop-title-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.shop-name {
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.shop-meta {
-  display: flex;
-  gap: 10px;
-  font-size: 12px;
-}
-.score {
-  color: #e6a23c;
-}
-.dish-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-  gap: 12px;
-}
-.dish-card {
-  border: 1px solid #ebeef5;
-  border-radius: 8px;
-  overflow: hidden;
-  cursor: pointer;
-}
-.dish-card:hover {
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
-}
-.dish-card .dish-thumb {
-  width: 100%;
-  height: 90px;
-  border-radius: 0;
-}
 .dish-body {
-  padding: 8px 10px;
+  padding: 8px 10px 10px;
 }
 .dish-name {
   font-size: 13px;
@@ -293,14 +352,96 @@ onMounted(() => {
   font-size: 12px;
 }
 .price {
-  color: #f56c6c;
+  color: #ff5a1f;
+  font-weight: 700;
+}
+
+/* ---------- 商家列表 ---------- */
+.shop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 80px;
+}
+.shop-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid #eef0f3;
+  border-radius: 14px;
+  cursor: pointer;
+  transition: box-shadow 0.2s, border-color 0.2s;
+}
+.shop-card:hover {
+  border-color: #dbe4ff;
+  box-shadow: 0 8px 20px rgba(31, 35, 41, 0.06);
+}
+.shop-thumb {
+  width: 72px;
+  height: 72px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #f5f7fa;
+}
+.shop-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.shop-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.shop-name {
+  font-size: 16px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.shop-meta {
+  display: flex;
+  gap: 10px;
+  font-size: 12px;
+}
+.score {
+  color: #ff8f1f;
   font-weight: 600;
 }
-.text-muted {
-  color: #909399;
+.shop-cta {
+  flex-shrink: 0;
+}
+.muted {
+  color: #9aa0a6;
 }
 .pager {
   margin-top: 16px;
   justify-content: center;
+}
+
+@media (max-width: 900px) {
+  .hero {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 20px;
+  }
+  .hero-greeting {
+    font-size: 22px;
+  }
+  .hero-side {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .cats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .shop-cta {
+    display: none;
+  }
 }
 </style>

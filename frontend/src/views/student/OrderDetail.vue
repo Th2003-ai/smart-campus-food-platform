@@ -56,6 +56,20 @@
         </el-descriptions-item>
       </el-descriptions>
 
+      <el-card
+        v-if="vo.order.riderId && (vo.order.orderStatus === 3 || vo.order.orderStatus === 4)"
+        shadow="never"
+        class="block"
+      >
+        <template #header>
+          <div class="header">
+            <span>骑手位置</span>
+            <span class="text-muted">每 5 秒刷新</span>
+          </div>
+        </template>
+        <DeliveryMap :order-id="vo.order.id" height="340px" />
+      </el-card>
+
       <div class="section-title">商品明细</div>
       <div class="item-list">
         <div v-for="item in vo.items" :key="item.id" class="item-row">
@@ -111,6 +125,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
 import { cancelOrder, confirmSelfPickup, getOrderDetail, type OrderVO } from '@/api/order'
+import DeliveryMap from '@/components/DeliveryMap.vue'
 import {
   canCancelOrder,
   canConfirmPickup,

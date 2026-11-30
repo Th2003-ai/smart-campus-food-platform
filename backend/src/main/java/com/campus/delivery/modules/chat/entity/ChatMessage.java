@@ -1,6 +1,7 @@
 package com.campus.delivery.modules.chat.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -30,8 +31,18 @@ public class ChatMessage implements Serializable {
     /** 发送人角色：STUDENT / MERCHANT / RIDER / ADMIN */
     private String fromRole;
 
-    /** 消息内容，最长 500 字 */
+    /** 消息类型：1 文本 / 2 图片（图片时 content 存文件ID） */
+    private Integer msgType;
+
+    /** 消息内容，最长 500 字；图片消息存文件ID */
     private String content;
+
+    /** 是否撤回：0 否 / 1 是（撤回后内容清空，保留记录占位） */
+    private Integer recalled;
+
+    /** 对方是否已读（查询历史时填充，不落库） */
+    @TableField(exist = false)
+    private Boolean readByOther;
 
     private LocalDateTime createTime;
 }

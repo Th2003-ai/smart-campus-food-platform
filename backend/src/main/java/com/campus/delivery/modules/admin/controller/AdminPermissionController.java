@@ -4,6 +4,7 @@ import com.campus.delivery.common.api.Result;
 import com.campus.delivery.common.api.ResultCode;
 import com.campus.delivery.common.exception.BusinessException;
 import com.campus.delivery.modules.admin.dto.RolePermItem;
+import com.campus.delivery.modules.admin.dto.UserPermItem;
 import com.campus.delivery.modules.admin.service.PermissionService;
 import com.campus.delivery.modules.user.entity.SysUser;
 import com.campus.delivery.security.RequiresPerm;
@@ -107,6 +108,22 @@ public class AdminPermissionController {
     public Result<Void> resetPassword(@PathVariable String id, @RequestBody Map<String, String> payload) {
         String password = payload == null ? null : payload.get("password");
         permissionService.resetPassword(id, password);
+        return Result.ok();
+    }
+
+    @Operation(summary = "成员的个人权限",
+            description = "返回每个权限码的状态：ROLE 跟随角色 / ALLOW 个人额外授权 / DENY 个人禁用 / NONE 无权限")
+    @GetMapping("/users/{id}/permissions")
+    public Result<Map<String, Object>> userPerms(@PathVariable String id) {
+        return Result.ok(permissionService.userMatrix(id));
+    }
+
+    @Operation(summary = "保存成员的个人权限",
+            description = "整体覆盖；effect=ALLOW 额外授权 / DENY 单独禁用，为空表示跟随角色；DENY 优先")
+    @PutMapping("/users/{id}/permissions")
+    public Result<Void> saveUserPerms(@PathVariable String id,
+                                      @RequestBody List<UserPermItem> items) {
+        permissionService.saveUserPerms(id, items);
         return Result.ok();
     }
 

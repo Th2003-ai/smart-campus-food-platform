@@ -2,6 +2,7 @@ package com.campus.delivery.modules.mq;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
@@ -19,12 +20,19 @@ public class KafkaOrderProducer {
 
     private final KafkaTemplate<String, Object> kafkaTemplate;
 
+    /** 本机没起 Kafka 时保持 false：直接跳过发送，避免每次下单都尝试连接 9092 */
+    @Value("${campus.mq.kafka.enabled:false}")
+    private boolean enabled;
+
     /**
      * 发送订单创建消息（异步，不阻塞下单主流程）。
      *
      * @param message 订单消息
      */
     public void sendOrderCreate(OrderMessage message) {
+        if (!enabled) {
+            return;
+        }
         kafkaTemplate.send(MqConstants.ORDER_CREATE_TOPIC, message.getOrderId(), message)
                 .whenComplete((result, ex) -> {
                     if (ex != null) {

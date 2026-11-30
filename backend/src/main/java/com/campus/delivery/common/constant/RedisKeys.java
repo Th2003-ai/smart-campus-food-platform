@@ -16,6 +16,9 @@ public final class RedisKeys {
     /** 角色权限缓存：auth:perm:{role} */
     public static final String ROLE_PERMISSION = "auth:perm:";
 
+    /** 用户个人权限（角色 + 个人覆盖后的最终集合）：auth:perm:user:{userId} */
+    public static final String USER_PERMISSION = "auth:perm:user:";
+
     /** 角色字典缓存：cache:role:all（角色列表，10 分钟） */
     public static final String ROLE_LIST = "cache:role:all";
 
@@ -86,6 +89,9 @@ public final class RedisKeys {
 
     /** 骑手在线状态：rider:online:{riderId}，值为最后心跳时间戳 */
     public static final String RIDER_ONLINE = "rider:online:";
+
+    /** 骑手实时位置：rider:location:{riderId}，值 "lat,lng"，TTL 2 分钟 */
+    public static final String RIDER_LOCATION = "rider:location:";
 
     /** 骑手当前配送单数：rider:delivering:{riderId} */
     public static final String RIDER_DELIVERING_COUNT = "rider:delivering:";

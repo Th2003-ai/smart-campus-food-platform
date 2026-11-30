@@ -179,6 +179,18 @@ CREATE TABLE sys_role_permission (
     UNIQUE KEY uk_role_permission (role, permission)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='角色权限表（权限数据缓存到 Redis）';
 
+-- 用户个人权限覆盖表（仿禅道「角色 + 个人」两层，DENY 优先；增量脚本见 upgrade-2026-11-30-user-permission.sql）
+CREATE TABLE sys_user_permission (
+    id          VARCHAR(32) NOT NULL COMMENT '主键',
+    user_id     VARCHAR(32) NOT NULL COMMENT '用户ID（sys_user.id）',
+    permission  VARCHAR(64) NOT NULL COMMENT '权限码',
+    effect      VARCHAR(8)  NOT NULL DEFAULT 'ALLOW' COMMENT 'ALLOW 额外授权 / DENY 单独禁用',
+    create_time DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_user_perm (user_id, permission),
+    KEY idx_user (user_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='用户个人权限覆盖表';
+
 -- =====================================================================
 -- 二、商品与经营域（主责：成员2）
 -- =====================================================================
@@ -518,6 +530,51 @@ CREATE TABLE ai_chat_message (
     PRIMARY KEY (id),
     KEY idx_session_id (session_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='AI 对话消息表';
+
+-- 订单实时聊天消息表（学生/商户/骑手围绕一笔订单沟通；增量脚本见 chat_message.sql）
+CREATE TABLE chat_message (
+    id           VARCHAR(32)  NOT NULL COMMENT '消息ID',
+    order_id     VARCHAR(64)  NOT NULL COMMENT '会话ID：订单ID，或客服 SUPPORT:{userId}',
+    from_user_id VARCHAR(32)  NOT NULL COMMENT '发送人ID',
+    from_role    VARCHAR(20)  NOT NULL COMMENT '发送人角色：STUDENT/MERCHANT/RIDER/ADMIN',
+    msg_type     TINYINT      NOT NULL DEFAULT 1 COMMENT '消息类型：1文本 2图片',
+    recalled     TINYINT      NOT NULL DEFAULT 0 COMMENT '是否撤回：0否 1是',
+    content      VARCHAR(500) NOT NULL COMMENT '消息内容；图片消息存文件ID',
+    create_time  DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '发送时间',
+    PRIMARY KEY (id),
+    KEY idx_order_time (order_id, create_time)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='订单实时聊天消息表';
+
+-- 聊天已读位点（未读数 = 会话中晚于 last_read_time 且非本人发送的消息数）
+CREATE TABLE chat_read (
+    id             VARCHAR(32) NOT NULL COMMENT '主键',
+    user_id        VARCHAR(32) NOT NULL COMMENT '用户ID',
+    room_id        VARCHAR(64) NOT NULL COMMENT '会话ID：订单ID 或 SUPPORT:{userId}',
+    last_read_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '最后已读时间',
+    update_time    DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '更新时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_user_room (user_id, room_id),
+    KEY idx_room (room_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='聊天已读位点表';
+
+-- 客服会话分配（转接）
+CREATE TABLE chat_session (
+    room_id     VARCHAR(64) NOT NULL COMMENT '客服会话ID',
+    assignee_id VARCHAR(32)          DEFAULT NULL COMMENT '当前负责人（管理员ID）',
+    status      TINYINT     NOT NULL DEFAULT 0 COMMENT '0进行中 1已结束',
+    update_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (room_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='客服会话分配表';
+
+-- 客服满意度评价
+CREATE TABLE chat_satisfaction (
+    room_id     VARCHAR(64)  NOT NULL COMMENT '客服会话ID',
+    user_id     VARCHAR(32)  NOT NULL COMMENT '评价人',
+    score       TINYINT      NOT NULL COMMENT '1-5 星',
+    comment     VARCHAR(255)          DEFAULT NULL COMMENT '评价内容',
+    create_time DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (room_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='客服满意度评价表';
 
 -- 客服知识库表
 CREATE TABLE knowledge_base (

@@ -112,13 +112,43 @@ public class OrderNotifyHandler extends TextWebSocketHandler {
             }
             String orderId = node.path("orderId").asText("");
             String content = node.path("content").asText("");
-            ChatMessage saved = chatService.send(orderId, userId, role, content);
-            chatService.participantList(orderId).forEach(pid -> sendToUser(pid, "CHAT", saved));
+            int msgType = node.path("msgType").asInt(1);
+            ChatMessage saved = chatService.send(orderId, userId, role, content, msgType);
+            pushChat(orderId, saved);
         } catch (BusinessException e) {
             sendText(session, buildPayload("CHAT_ERROR", Map.of("message", e.getMessage())));
         } catch (Exception e) {
             log.warn("聊天消息处理失败: userId={}, err={}", userId, e.getMessage());
             sendText(session, buildPayload("CHAT_ERROR", Map.of("message", "消息发送失败")));
+        }
+    }
+
+    /** 把一条聊天消息推给会话各方（REST 入口，如转接的系统消息） */
+    public void pushChat(String roomId, ChatMessage message) {
+        if (chatService.isSupportRoom(roomId)) {
+            String owner = chatService.supportOwner(roomId);
+            if (owner != null) {
+                sendToUser(owner, "CHAT", message);
+            }
+            broadcastToRole("ADMIN", "CHAT", message);
+        } else {
+            chatService.participantList(roomId).forEach(pid -> sendToUser(pid, "CHAT", message));
+        }
+    }
+
+    /** 通知会话各方：某条消息被撤回 */
+    public void pushRecall(String roomId, String messageId) {
+        Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("roomId", roomId);
+        data.put("messageId", messageId);
+        if (chatService.isSupportRoom(roomId)) {
+            String owner = chatService.supportOwner(roomId);
+            if (owner != null) {
+                sendToUser(owner, "CHAT_RECALL", data);
+            }
+            broadcastToRole("ADMIN", "CHAT_RECALL", data);
+        } else {
+            chatService.participantList(roomId).forEach(pid -> sendToUser(pid, "CHAT_RECALL", data));
         }
     }
 

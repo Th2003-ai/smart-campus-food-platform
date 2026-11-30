@@ -113,7 +113,7 @@ public class AuthService {
         response.setAvatar(user.getAvatar());
         response.setExpiresIn(jwtUtils.getExpireMinutes() * 60);
         // 下发该角色的权限码，前端据此渲染菜单/按钮（与后端 @RequiresPerm 同一份数据）
-        response.setPerms(new ArrayList<>(permissionService.permsOf(user.getRole())));
+        response.setPerms(new ArrayList<>(permissionService.effectivePerms(user.getId(), user.getRole())));
         log.info("用户登录成功: userId={}, role={}", user.getId(), user.getRole());
         return response;
     }

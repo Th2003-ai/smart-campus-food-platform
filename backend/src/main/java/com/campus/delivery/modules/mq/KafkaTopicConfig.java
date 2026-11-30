@@ -1,6 +1,7 @@
 package com.campus.delivery.modules.mq;
 
 import org.apache.kafka.clients.admin.NewTopic;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.config.TopicBuilder;
@@ -13,6 +14,7 @@ import org.springframework.kafka.config.TopicBuilder;
  * 真实集群把副本数调到 3，并设置 min.insync.replicas=2。
  */
 @Configuration
+@ConditionalOnProperty(prefix = "campus.mq.kafka", name = "enabled", havingValue = "true")
 public class KafkaTopicConfig {
 
     @Bean
