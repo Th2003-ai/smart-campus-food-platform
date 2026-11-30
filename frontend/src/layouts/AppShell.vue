@@ -37,7 +37,7 @@
             <span class="crumb-sep">/</span>
             <span class="crumb-page">{{ route.meta.title || '' }}</span>
           </div>
-          <div v-if="isStudent" class="location">📍 东校区</div>
+          <div v-if="isStudent" class="location">📍 成龙校区</div>
         </div>
 
         <div v-if="isStudent" class="header-search">

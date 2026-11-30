@@ -84,19 +84,20 @@
     <el-dialog v-model="dialogVisible" title="确认订单" width="560px">
       <el-form label-width="88px">
         <el-form-item label="收货地址">
-          <el-radio-group v-if="addresses.length" v-model="selectedAddressId" class="addr-group">
-            <el-radio v-for="a in addresses" :key="a.id" :value="a.id as string" class="addr-item">
+          <div v-if="selectedAddress" class="addr-card" @click="addressPickerVisible = true">
+            <div class="addr-main">
               <div class="addr-line">
-                <b>{{ a.receiver }}</b> {{ a.phone }}
-                <el-tag v-if="a.isDefault" size="small" type="success">默认</el-tag>
+                <b>{{ selectedAddress.receiver }}</b>
+                <span class="addr-phone">{{ selectedAddress.phone }}</span>
+                <el-tag v-if="selectedAddress.isDefault" size="small" type="success">默认</el-tag>
               </div>
-              <div class="addr-detail text-muted">{{ joinAddress(a) }}</div>
-            </el-radio>
-          </el-radio-group>
-          <div v-else class="no-addr">
-            还没有收货地址，请先到
-            <el-button text type="primary" @click="router.push('/student/profile')">个人中心</el-button>
-            添加
+              <div class="addr-detail">{{ joinAddress(selectedAddress) }}</div>
+            </div>
+            <span class="addr-switch">切换 ›</span>
+          </div>
+          <div v-else class="addr-card empty" @click="addressPickerVisible = true">
+            <span class="addr-plus">＋</span>
+            <span>添加收货地址</span>
           </div>
         </el-form-item>
 
@@ -136,6 +137,14 @@
         <el-button type="primary" :loading="submitting" @click="onSubmit">提交订单</el-button>
       </template>
     </el-dialog>
+
+    <!-- 收货地址选择 / 新增 / 编辑（美团式） -->
+    <AddressPicker
+      v-model="addressPickerVisible"
+      :selected-id="selectedAddressId"
+      @selected="onAddressSelected"
+      @changed="onAddressesChanged"
+    />
   </div>
 </template>
 
@@ -157,6 +166,7 @@ import { listAddress, getProfile, type UserAddress } from '@/api/user'
 import { useCartStore } from '@/store/cart'
 import { joinAddress, money } from '@/utils/dict'
 import { dishCover } from '@/utils/image'
+import AddressPicker from '@/components/AddressPicker.vue'
 
 const router = useRouter()
 const cartStore = useCartStore()
@@ -167,6 +177,11 @@ const addresses = ref<UserAddress[]>([])
 const dialogVisible = ref(false)
 const submitting = ref(false)
 const selectedAddressId = ref<string>('')
+/** 收货地址选择抽屉 */
+const addressPickerVisible = ref(false)
+const selectedAddress = computed(
+  () => addresses.value.find((a) => a.id === selectedAddressId.value) || null
+)
 const deliveryType = ref(1)
 const remark = ref('')
 /** 支付方式：1 余额（扣 student.balance） / 2 模拟第三方（不动余额） */
@@ -259,19 +274,38 @@ async function onClear() {
   }
 }
 
+/** 拉取地址；preferDefault 时优先选中默认地址 */
+async function loadAddresses(preferDefault = false) {
+  try {
+    addresses.value = await listAddress()
+    if (preferDefault || !selectedAddress.value) {
+      const preferred = addresses.value.find((a) => a.isDefault) || addresses.value[0]
+      selectedAddressId.value = (preferred?.id as string) || ''
+    }
+  } catch {
+    addresses.value = []
+  }
+}
+
+function onAddressSelected(address: UserAddress) {
+  selectedAddressId.value = (address.id as string) || ''
+}
+
+function onAddressesChanged(list: UserAddress[]) {
+  addresses.value = list
+  if (!selectedAddress.value) {
+    const preferred = list.find((a) => a.isDefault) || list[0]
+    selectedAddressId.value = (preferred?.id as string) || ''
+  }
+}
+
 async function openCheckout() {
   deliveryType.value = shop.value?.deliveryFee ? 1 : 2
   remark.value = ''
   payType.value = 1
   // 每次进入结算页生成一个幂等键：重复提交同一个键，后端只会创建一单
   requestId.value = newRequestId()
-  try {
-    addresses.value = await listAddress()
-    const preferred = addresses.value.find((a) => a.isDefault) || addresses.value[0]
-    selectedAddressId.value = (preferred?.id as string) || ''
-  } catch {
-    addresses.value = []
-  }
+  await loadAddresses(true)
   try {
     const profile = await getProfile()
     balance.value = Number(profile.balance ?? 0)
@@ -423,27 +457,55 @@ async function onSubmit() {
 .balance-hint.short {
   color: #f56c6c;
 }
-.addr-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+/* 美团式收货地址卡片 */
+.addr-card {
   width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid #eef0f3;
+  border-radius: 12px;
+  background: #fafbff;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
 }
-.addr-item {
-  height: auto;
-  align-items: flex-start;
+.addr-card:hover {
+  border-color: #dbe4ff;
+  background: #f4f8ff;
+}
+.addr-card.empty {
+  justify-content: center;
+  color: #2f6bff;
+  border-style: dashed;
+  font-size: 14px;
+}
+.addr-plus {
+  font-size: 16px;
+}
+.addr-main {
+  flex: 1;
+  min-width: 0;
 }
 .addr-line {
   display: flex;
   align-items: center;
   gap: 8px;
 }
-.addr-detail {
-  font-size: 12px;
-}
-.no-addr {
+.addr-phone {
+  color: #6b7280;
   font-size: 13px;
-  color: #909399;
+}
+.addr-detail {
+  margin-top: 4px;
+  color: #6b7280;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.addr-switch {
+  color: #2f6bff;
+  font-size: 13px;
+  flex-shrink: 0;
 }
 .fee-box {
   font-size: 13px;

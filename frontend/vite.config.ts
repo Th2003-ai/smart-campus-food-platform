@@ -22,7 +22,20 @@ export default defineConfig({
         target: process.env.BACKEND_ORIGIN || 'http://localhost:8080',
         changeOrigin: true,
         // 允许 WebSocket 升级：订单实时通知走 /api/ws/order
-        ws: true
+        ws: true,
+        /**
+         * 用局域网 IP（如 http://10.6.x.x:5173）访问时，浏览器会带
+         * Origin: http://10.6.x.x:5173，代理原样转发会被后端 CORS 拒绝（403）。
+         * 这里统一改写成后端白名单里的 localhost，开发环境就不再受访问地址影响。
+         */
+        configure: (proxy) => {
+          proxy.on('proxyReq', (proxyReq) => {
+            proxyReq.setHeader('origin', 'http://localhost:5173')
+          })
+          proxy.on('proxyReqWs', (proxyReq) => {
+            proxyReq.setHeader('origin', 'http://localhost:5173')
+          })
+        }
       }
     }
   },

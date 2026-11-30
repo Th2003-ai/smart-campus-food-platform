@@ -57,14 +57,14 @@
       </el-descriptions>
 
       <el-card
-        v-if="vo.order.riderId && (vo.order.orderStatus === 3 || vo.order.orderStatus === 4)"
+        v-if="vo.order.riderId && vo.order.orderStatus !== 5"
         shadow="never"
         class="block"
       >
         <template #header>
           <div class="header">
             <span>骑手位置</span>
-            <span class="text-muted">每 5 秒刷新</span>
+            <span class="text-muted">骑手接单后每 5 秒刷新</span>
           </div>
         </template>
         <DeliveryMap :order-id="vo.order.id" height="340px" />

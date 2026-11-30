@@ -1,21 +1,99 @@
 import { get, post } from '@/utils/request'
 
-/** 一条订单聊天消息 */
+/** 一条聊天消息（订单会话 / 客服会话共用） */
 export interface ChatMessage {
   id: string
+  /** 会话ID：订单ID，或客服会话 SUPPORT:{userId} */
   orderId: string
   fromUserId: string
   fromRole: string
+  /** 1 文本 / 2 图片（图片时 content 是文件ID） */
+  msgType?: number
   content: string
   createTime: string
+  /** 自己发的消息：对方是否已读 */
+  readByOther?: boolean
+  /** 1 表示已撤回 */
+  recalled?: number
 }
 
-/** 拉取订单聊天记录（仅订单参与者可见） */
-export function listMessages(orderId: string) {
-  return get<ChatMessage[]>(`/chat/${orderId}/messages`)
+/** 拉取聊天记录（订单会话仅参与者；客服会话本人或管理员） */
+export function listMessages(roomId: string) {
+  return get<ChatMessage[]>(`/chat/${roomId}/messages`)
 }
 
-/** REST 兜底发送（正常走 WebSocket） */
-export function sendMessage(orderId: string, content: string) {
-  return post<ChatMessage>(`/chat/${orderId}/messages`, { content })
+/**
+ * 订单沟通会话 ID。
+ *
+ * <p>目前一个订单只有一个聊天室（学生 / 商户 / 骑手三方可见），
+ * 因此直接返回订单 ID；保留 myRole / peerRole 参数，
+ * 以后若要拆成「学生↔商户」「学生↔骑手」两个单聊房间只改这里和后端解析。
+ */
+export function dmThread(orderId: string, _myRole?: string, _peerRole?: string): string {
+  return orderId
+}
+
+/** 管理端工单：按关联订单打开沟通会话（复用订单聊天室） */
+export function serviceThread(orderId: string): string {
+  return orderId
+}
+
+/** REST 兜底发送（正常走 WebSocket）；msgType=2 时 content 传文件ID */
+export function sendMessage(roomId: string, content: string, msgType = 1) {
+  return post<ChatMessage>(`/chat/${roomId}/messages`, { content, msgType })
+}
+
+/** 当前登录用户的客服会话房间 */
+export function mySupportRoom() {
+  return get<{ roomId: string; score?: number | null; comment?: string | null }>('/chat/support')
+}
+
+/** 管理端：客服会话列表 */
+export interface SupportSession {
+  roomId: string
+  userId: string
+  username: string
+  nickname?: string
+  lastContent: string
+  lastTime: string
+  /** 当前负责人 */
+  assigneeId?: string
+  assigneeName?: string
+  /** 满意度：1-5 星 */
+  score?: number | null
+  comment?: string | null
+}
+
+export function listSupportRooms() {
+  return get<SupportSession[]>('/chat/support/rooms')
+}
+
+/** 未读汇总：total 总数 + rooms 每个会话未读数 */
+export interface UnreadSummary {
+  total: number
+  rooms: Record<string, number>
+}
+
+export function unreadSummary() {
+  return get<UnreadSummary>('/chat/unread')
+}
+
+/** 标记某会话已读 */
+export function markRoomRead(roomId: string) {
+  return post<void>(`/chat/${roomId}/read`, {})
+}
+
+/** 撤回消息（本人、2 分钟内） */
+export function recallMessage(roomId: string, messageId: string) {
+  return post<ChatMessage>(`/chat/${roomId}/messages/${messageId}/recall`, {})
+}
+
+/** 转接客服会话（管理员） */
+export function transferSupport(roomId: string, toUserId: string) {
+  return post<ChatMessage>(`/chat/support/${roomId}/transfer`, { toUserId })
+}
+
+/** 满意度评价（客服会话所属用户） */
+export function rateSupport(roomId: string, score: number, comment?: string) {
+  return post<void>(`/chat/support/${roomId}/rate`, { score: String(score), comment: comment || '' })
 }

@@ -21,7 +21,13 @@
         </span>
       </div>
       <div class="hud-sub">
-        {{ track?.rider?.online ? '骑手实时位置' : '按配送进度模拟' }}
+        {{
+          track?.stage === 'PICKUP'
+            ? '骑手正赶往商家'
+            : track?.rider?.online
+              ? '骑手实时位置'
+              : '按配送进度模拟'
+        }}
       </div>
     </div>
 

@@ -9,6 +9,8 @@ export interface TrackPoint {
 export interface DeliveryTrack {
   orderId: string
   orderStatus: number
+  /** PICKUP 骑手赶往商家 / DELIVERING 商家→顾客 */
+  stage?: 'PICKUP' | 'DELIVERING'
   progress: number
   distanceKm: number
   remainingKm?: number

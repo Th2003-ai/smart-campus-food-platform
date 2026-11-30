@@ -95,19 +95,11 @@ public class DeliveryTrackService {
         double toLng = customerLng;
 
         int status = order.getOrderStatus() == null ? 0 : order.getOrderStatus();
+        // 待取餐（骑手已接单）显示“赶往商家”；配送中/已完成显示“商家→顾客”
+        String stage = status >= 3 ? "DELIVERING" : "PICKUP";
         double progress = progressOf(order, status);
-        // 骑行路线规划（后端调高德，前端只画线）
-        Map<String, Object> route = loadRoute(order.getId(), shopLat, shopLng, toLat, toLng);
-        @SuppressWarnings("unchecked")
-        List<List<Double>> polyline = route.get("polyline") instanceof List<?> raw
-                ? (List<List<Double>>) raw : List.of();
-        double distanceKm = route.get("distanceKm") instanceof Number n ? n.doubleValue()
-                : haversine(shopLat, shopLng, toLat, toLng);
-        double fullMinutes = route.get("durationMin") instanceof Number d ? d.doubleValue()
-                : distanceKm / KM_PER_MINUTE;
-        double remainingKm = Math.max(0.05, distanceKm * (1 - progress));
-        long etaMinutes = Math.max(1, Math.round(fullMinutes * (1 - progress)));
 
+        // 先解析骑手实时位置（Redis 优先）
         Rider rider = StringUtils.hasText(order.getRiderId()) ? riderMapper.selectById(order.getRiderId()) : null;
         Double riderLat = null;
         Double riderLng = null;
@@ -125,23 +117,61 @@ public class DeliveryTrackService {
                 }
             }
         }
-        if (riderLat == null || riderLng == null) {
-            // 模拟：沿骑行路线按进度取点（没有路线时退回直线插值）
-            if (polyline.size() > 1) {
-                int index = Math.min(polyline.size() - 1,
-                        Math.max(0, (int) Math.floor(progress * (polyline.size() - 1))));
-                List<Double> point = polyline.get(index);
-                riderLng = point.get(0);
-                riderLat = point.get(1);
-            } else {
-                riderLat = shopLat + (toLat - shopLat) * progress;
-                riderLng = shopLng + (toLng - shopLng) * progress;
+
+        Map<String, Object> route;
+        List<List<Double>> polyline;
+        double distanceKm;
+        double fullMinutes;
+        double remainingKm;
+        long etaMinutes;
+
+        if ("PICKUP".equals(stage)) {
+            // 骑手 → 商家；没有实时定位时从校区中心出发模拟，保证有可见路线
+            double fromLat = riderLat != null ? riderLat : centerLat;
+            double fromLng = riderLng != null ? riderLng : centerLng;
+            route = loadRoute(order.getId() + ":pickup", fromLat, fromLng, shopLat, shopLng);
+            polyline = route.get("polyline") instanceof List<?> raw
+                    ? (List<List<Double>>) raw : List.of();
+            distanceKm = route.get("distanceKm") instanceof Number n ? n.doubleValue()
+                    : haversine(fromLat, fromLng, shopLat, shopLng);
+            fullMinutes = route.get("durationMin") instanceof Number d ? d.doubleValue()
+                    : distanceKm / KM_PER_MINUTE;
+            remainingKm = Math.max(0.05, distanceKm);
+            etaMinutes = Math.max(1, Math.round(fullMinutes));
+            progress = 0.5;
+            if (riderLat == null || riderLng == null) {
+                riderLat = fromLat;
+                riderLng = fromLng;
+            }
+        } else {
+            // 商家 → 顾客
+            route = loadRoute(order.getId(), shopLat, shopLng, toLat, toLng);
+            polyline = route.get("polyline") instanceof List<?> raw
+                    ? (List<List<Double>>) raw : List.of();
+            distanceKm = route.get("distanceKm") instanceof Number n ? n.doubleValue()
+                    : haversine(shopLat, shopLng, toLat, toLng);
+            fullMinutes = route.get("durationMin") instanceof Number d ? d.doubleValue()
+                    : distanceKm / KM_PER_MINUTE;
+            remainingKm = Math.max(0.05, distanceKm * (1 - progress));
+            etaMinutes = Math.max(1, Math.round(fullMinutes * (1 - progress)));
+            if (riderLat == null || riderLng == null) {
+                if (polyline.size() > 1) {
+                    int index = Math.min(polyline.size() - 1,
+                            Math.max(0, (int) Math.floor(progress * (polyline.size() - 1))));
+                    List<Double> point = polyline.get(index);
+                    riderLng = point.get(0);
+                    riderLat = point.get(1);
+                } else {
+                    riderLat = shopLat + (toLat - shopLat) * progress;
+                    riderLng = shopLng + (toLng - shopLng) * progress;
+                }
             }
         }
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("orderId", orderId);
         result.put("orderStatus", status);
+        result.put("stage", stage);
         result.put("progress", Math.round(progress * 1000) / 1000.0);
         result.put("distanceKm", Math.round(distanceKm * 100) / 100.0);
         result.put("remainingKm", Math.round(remainingKm * 100) / 100.0);
