@@ -1,6 +1,7 @@
 package com.campus.delivery.modules.user.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.campus.delivery.common.api.ResultCode;
 import com.campus.delivery.common.constant.RedisKeys;
 import com.campus.delivery.common.exception.BusinessException;
 import com.campus.delivery.common.util.PasswordGenerator;
@@ -29,6 +30,9 @@ import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -50,6 +54,8 @@ public class AuthService {
     private static final int CODE_LOGIN_FAILED = 10001;
     private static final int CODE_ACCOUNT_DISABLED = 10002;
     private static final int CODE_ROLE_MISMATCH = 10003;
+    /** 账号没有任何可用角色（全部停用/删除） */
+    private static final int CODE_ROLE_DISABLED = 10031;
     private static final int CODE_USERNAME_EXISTS = 10004;
     /** 角色不允许注册（如 ADMIN） */
     private static final int CODE_ROLE_NOT_REGISTRABLE = 10007;
@@ -85,11 +91,15 @@ public class AuthService {
         if (!PasswordGenerator.matches(request.getPassword(), user.getPassword())) {
             throw new BusinessException(CODE_LOGIN_FAILED, "账号或密码错误");
         }
-        // 角色必须在 sys_role 中存在且启用：角色停用后不允许再登录（管理端可随时停用角色）
-        SysRole role = roleService.requireEnabled(user.getRole());
+        // 角色必须在 sys_role 中存在且启用：主角色不能用时，自动退到该账号其它可用角色
+        List<String> roleCodes = permissionService.roleCodesOf(user.getId());
         if (StringUtils.hasText(request.getRole())
-                && !request.getRole().equalsIgnoreCase(user.getRole())) {
+                && roleCodes.stream().noneMatch(code -> code.equalsIgnoreCase(request.getRole()))) {
             throw new BusinessException(CODE_ROLE_MISMATCH, "账号角色与当前登录入口不匹配");
+        }
+        SysRole role = resolveActiveRole(user, roleCodes);
+        if (role == null) {
+            throw new BusinessException(CODE_ROLE_DISABLED, "账号没有可用角色，请联系管理员");
         }
 
         // 记录最近登录时间
@@ -98,7 +108,58 @@ public class AuthService {
         update.setLastLoginTime(LocalDateTime.now());
         sysUserMapper.updateById(update);
 
-        LoginUser loginUser = new LoginUser(user.getId(), user.getUsername(), user.getRole(),
+        log.info("用户登录成功: userId={}, role={}", user.getId(), user.getRole());
+        return buildLoginResponse(user, role);
+    }
+
+    /**
+     * 切换身份：账号拥有多个角色（可跨端）时，换一个角色重新签发对应端的 token。
+     *
+     * <p>前端拿到新 token/portal/homePath 后更新本地登录态并跳转到该端首页。
+     */
+    public LoginResponse switchRole(String userId, String roleCode) {
+        if (!StringUtils.hasText(roleCode)) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "角色不能为空");
+        }
+        SysUser user = sysUserMapper.selectById(userId);
+        if (user == null || (user.getStatus() != null && user.getStatus() == 0)) {
+            throw new BusinessException(ResultCode.UNAUTHORIZED);
+        }
+        String target = roleCode.trim().toUpperCase();
+        if (!permissionService.roleCodesOf(userId).contains(target)) {
+            throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "该账号没有这个角色");
+        }
+        SysRole role = roleService.requireEnabled(target);
+        log.info("切换身份: userId={}, role={}", userId, target);
+        return buildLoginResponse(user, role);
+    }
+
+    /**
+     * 选一个可用于登录的角色：优先主角色，主角色停用时退到其它启用角色。
+     *
+     * @return 可用角色；全部停用/删除时返回 null
+     */
+    private SysRole resolveActiveRole(SysUser user, List<String> roleCodes) {
+        SysRole fallback = null;
+        for (String code : roleCodes) {
+            try {
+                SysRole role = roleService.requireEnabled(code);
+                if (code.equalsIgnoreCase(user.getRole())) {
+                    return role;
+                }
+                if (fallback == null) {
+                    fallback = role;
+                }
+            } catch (BusinessException ignore) {
+                // 该角色停用或被删除，继续看下一个
+            }
+        }
+        return fallback;
+    }
+
+    /** 组装登录/切换身份响应（token + 端 + 首页 + 角色列表 + 权限） */
+    private LoginResponse buildLoginResponse(SysUser user, SysRole role) {
+        LoginUser loginUser = new LoginUser(user.getId(), user.getUsername(), role.getCode(),
                 role.getPortal(), user.getNickname());
         String token = jwtUtils.generateToken(loginUser);
 
@@ -107,14 +168,30 @@ public class AuthService {
         response.setUserId(user.getId());
         response.setUsername(user.getUsername());
         response.setNickname(user.getNickname());
-        response.setRole(user.getRole());
+        response.setRole(role.getCode());
         response.setPortal(role.getPortal());
         response.setHomePath(role.getHomePath());
         response.setAvatar(user.getAvatar());
         response.setExpiresIn(jwtUtils.getExpireMinutes() * 60);
-        // 下发该角色的权限码，前端据此渲染菜单/按钮（与后端 @RequiresPerm 同一份数据）
-        response.setPerms(new ArrayList<>(permissionService.effectivePerms(user.getId(), user.getRole())));
-        log.info("用户登录成功: userId={}, role={}", user.getId(), user.getRole());
+        // 权限取所有角色的并集，前端据此渲染菜单/按钮
+        response.setPerms(new ArrayList<>(permissionService.effectivePerms(user.getId(), role.getCode())));
+
+        List<String> roleCodes = permissionService.roleCodesOf(user.getId());
+        response.setRoles(roleCodes);
+        List<Map<String, String>> options = new ArrayList<>();
+        for (String code : roleCodes) {
+            try {
+                SysRole item = roleService.requireEnabled(code);
+                Map<String, String> option = new LinkedHashMap<>();
+                option.put("code", code);
+                option.put("name", item.getName());
+                option.put("portal", item.getPortal());
+                options.add(option);
+            } catch (Exception ignore) {
+                // 停用/已删除的角色不进入切换列表
+            }
+        }
+        response.setRoleOptions(options);
         return response;
     }
 

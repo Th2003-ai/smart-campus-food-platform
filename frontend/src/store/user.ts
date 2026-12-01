@@ -1,6 +1,13 @@
 import { defineStore } from 'pinia'
 
-import { login as loginApi, logout as logoutApi, type LoginParams } from '@/api/auth'
+import {
+  login as loginApi,
+  logout as logoutApi,
+  switchRole as switchRoleApi,
+  type LoginParams,
+  type LoginResult,
+  type RoleOption
+} from '@/api/auth'
 import { PERMS_KEY, ROLE_KEY, TOKEN_KEY } from '@/utils/request'
 
 /**
@@ -37,6 +44,15 @@ function readPerms(): string[] {
   }
 }
 
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key)
+    return raw ? (JSON.parse(raw) as T) : fallback
+  } catch {
+    return fallback
+  }
+}
+
 export const useUserStore = defineStore('user', {
   state: () => ({
     token: localStorage.getItem(TOKEN_KEY) || '',
@@ -48,7 +64,11 @@ export const useUserStore = defineStore('user', {
     userId: '',
     nickname: '',
     /** 当前角色被授予的权限码（登录时由后端下发） */
-    perms: readPerms()
+    perms: readPerms(),
+    /** 该用户拥有的全部角色（可跨端） */
+    roles: readJson<string[]>('CAMPUS_ROLES', []),
+    /** 角色选项：切换身份下拉用 */
+    roleOptions: readJson<RoleOption[]>('CAMPUS_ROLE_OPTIONS', [])
   }),
 
   getters: {
@@ -75,8 +95,8 @@ export const useUserStore = defineStore('user', {
   },
 
   actions: {
-    async login(params: LoginParams) {
-      const result = await loginApi(params)
+    /** 登录成功后统一写入本地登录态 */
+    applyLoginResult(result: LoginResult) {
       this.token = result.token
       this.role = result.role
       this.portal = result.portal || ''
@@ -84,12 +104,28 @@ export const useUserStore = defineStore('user', {
       this.userId = result.userId
       this.nickname = result.nickname || ''
       this.perms = result.perms || []
+      this.roles = result.roles || []
+      this.roleOptions = result.roleOptions || []
       localStorage.setItem(TOKEN_KEY, result.token)
       localStorage.setItem(ROLE_KEY, result.role)
       localStorage.setItem('CAMPUS_PORTAL', this.portal)
       localStorage.setItem('CAMPUS_HOME', this.homePath)
       localStorage.setItem(PERMS_KEY, JSON.stringify(this.perms))
       localStorage.setItem('CAMPUS_USER_ID', this.userId)
+      localStorage.setItem('CAMPUS_ROLES', JSON.stringify(this.roles))
+      localStorage.setItem('CAMPUS_ROLE_OPTIONS', JSON.stringify(this.roleOptions))
+    },
+
+    async login(params: LoginParams) {
+      const result = await loginApi(params)
+      this.applyLoginResult(result)
+      return result
+    },
+
+    /** 切换身份：用另一个角色重新换 token（可跨端） */
+    async switchRole(role: string) {
+      const result = await switchRoleApi(role)
+      this.applyLoginResult(result)
       return result
     },
 
@@ -109,12 +145,16 @@ export const useUserStore = defineStore('user', {
       this.userId = ''
       this.nickname = ''
       this.perms = []
+      this.roles = []
+      this.roleOptions = []
       localStorage.removeItem(TOKEN_KEY)
       localStorage.removeItem(ROLE_KEY)
       localStorage.removeItem('CAMPUS_PORTAL')
       localStorage.removeItem('CAMPUS_HOME')
       localStorage.removeItem(PERMS_KEY)
       localStorage.removeItem('CAMPUS_USER_ID')
+      localStorage.removeItem('CAMPUS_ROLES')
+      localStorage.removeItem('CAMPUS_ROLE_OPTIONS')
     }
   }
 })

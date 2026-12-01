@@ -191,6 +191,19 @@ CREATE TABLE sys_user_permission (
     KEY idx_user (user_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='用户个人权限覆盖表';
 
+-- 用户-角色关联（多对多）：一个用户可有多个角色，权限取并集；primary_flag=1 决定登录端
+CREATE TABLE sys_user_role (
+    id           VARCHAR(32) NOT NULL COMMENT '主键',
+    user_id      VARCHAR(32) NOT NULL COMMENT '用户ID（sys_user.id）',
+    role_code    VARCHAR(32) NOT NULL COMMENT '角色编码（sys_role.code）',
+    primary_flag TINYINT     NOT NULL DEFAULT 0 COMMENT '是否主角色：1是（决定登录端）',
+    create_time  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_user_role (user_id, role_code),
+    KEY idx_user (user_id),
+    KEY idx_role (role_code)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='用户角色关联表（多对多）';
+
 -- =====================================================================
 -- 二、商品与经营域（主责：成员2）
 -- =====================================================================

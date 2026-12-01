@@ -10,6 +10,7 @@ import com.campus.delivery.modules.user.dto.LoginResponse;
 import com.campus.delivery.modules.user.dto.RegisterRequest;
 import com.campus.delivery.modules.user.service.AuthService;
 import com.campus.delivery.security.RateLimitInterceptor;
+import com.campus.delivery.security.UserContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -56,6 +57,12 @@ public class AuthController {
             rows.add(item);
         }
         return Result.ok(rows);
+    }
+
+    @Operation(summary = "切换身份", description = "账号拥有多个角色（可跨端）时，切到指定角色对应的端，返回新 token")
+    @PostMapping("/switch-role")
+    public Result<LoginResponse> switchRole(@RequestBody Map<String, String> body) {
+        return Result.ok(authService.switchRole(UserContext.getUserId(), body.get("role")));
     }
 
     @Operation(summary = "登录", description = "学生/商户/骑手/管理员统一入口")

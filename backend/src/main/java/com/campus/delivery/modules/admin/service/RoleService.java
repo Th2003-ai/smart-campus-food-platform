@@ -5,8 +5,10 @@ import com.campus.delivery.common.constant.RedisKeys;
 import com.campus.delivery.common.exception.BusinessException;
 import com.campus.delivery.modules.admin.entity.SysRole;
 import com.campus.delivery.modules.admin.entity.SysRolePermission;
+import com.campus.delivery.modules.admin.entity.SysUserRole;
 import com.campus.delivery.modules.admin.mapper.SysRoleMapper;
 import com.campus.delivery.modules.admin.mapper.SysRolePermissionMapper;
+import com.campus.delivery.modules.admin.mapper.SysUserRoleMapper;
 import com.campus.delivery.modules.user.entity.SysUser;
 import com.campus.delivery.modules.user.mapper.SysUserMapper;
 import lombok.RequiredArgsConstructor;
@@ -72,6 +74,7 @@ public class RoleService {
     private final SysRoleMapper roleMapper;
     private final SysRolePermissionMapper rolePermissionMapper;
     private final SysUserMapper sysUserMapper;
+    private final SysUserRoleMapper userRoleMapper;
     private final RedisTemplate<String, Object> redisTemplate;
 
     // ============================ 查询 ============================
@@ -217,8 +220,7 @@ public class RoleService {
             throw new BusinessException(CODE_ROLE_BUILTIN,
                     "「" + role.getName() + "」是内置角色（四端入口使用），不能删除");
         }
-        Long userCount = sysUserMapper.selectCount(new LambdaQueryWrapper<SysUser>()
-                .eq(SysUser::getRole, role.getCode()));
+        Long userCount = userRoleMapper.countUsersByRole(role.getCode());
         if (userCount != null && userCount > 0) {
             throw new BusinessException(CODE_ROLE_IN_USE,
                     "还有 " + userCount + " 个用户（含已停用）属于该角色，"
@@ -226,17 +228,17 @@ public class RoleService {
         }
         rolePermissionMapper.delete(new LambdaQueryWrapper<SysRolePermission>()
                 .eq(SysRolePermission::getRole, role.getCode()));
+        userRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>()
+                .eq(SysUserRole::getRoleCode, role.getCode()));
         roleMapper.deleteById(role.getCode());
         evictCache();
         evictPermissionCache(role.getCode());
         log.info("删除角色: code={}", role.getCode());
     }
 
-    /** 某角色下的用户数（管理端列表展示用） */
+    /** 某角色下的用户数（主角色或附加角色都算，去重） */
     public long userCount(String roleCode) {
-        Long count = sysUserMapper.selectCount(new LambdaQueryWrapper<SysUser>()
-                .eq(SysUser::getRole, roleCode));
-        return count == null ? 0 : count;
+        return userRoleMapper.countUsersByRole(roleCode);
     }
 
     /** 角色编码列表（兼容旧逻辑：需要 List<String> 的地方） */

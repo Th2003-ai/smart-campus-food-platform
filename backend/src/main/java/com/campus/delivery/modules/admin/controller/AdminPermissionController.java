@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -90,6 +91,24 @@ public class AdminPermissionController {
             throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "role 不能为空");
         }
         permissionService.updateUserRole(id, role);
+        return Result.ok();
+    }
+
+    @Operation(summary = "给成员分配多个角色",
+            description = "body: {roles:[...]}；第一个为主角色（决定登录端），多角色必须同属一个端")
+    @PutMapping("/users/{id}/roles")
+    public Result<Void> updateUserRoles(@PathVariable String id,
+                                        @RequestBody Map<String, Object> payload) {
+        Object raw = payload == null ? null : payload.get("roles");
+        List<String> roles = new ArrayList<>();
+        if (raw instanceof List<?> list) {
+            for (Object item : list) {
+                if (item != null && StringUtils.hasText(String.valueOf(item))) {
+                    roles.add(String.valueOf(item));
+                }
+            }
+        }
+        permissionService.updateUserRoles(id, roles);
         return Result.ok();
     }
 

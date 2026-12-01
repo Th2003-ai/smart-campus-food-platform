@@ -6,6 +6,13 @@ export interface LoginParams {
   password: string
 }
 
+/** 角色选项（用于「切换身份」） */
+export interface RoleOption {
+  code: string
+  name: string
+  portal?: string
+}
+
 /** 登录返回（对应后端 LoginResponse） */
 export interface LoginResult {
   token: string
@@ -19,6 +26,10 @@ export interface LoginResult {
   avatar?: string
   /** 当前角色被授予的权限码，用于按权限显示/隐藏按钮 */
   perms?: string[]
+  /** 该用户拥有的全部角色（可跨端） */
+  roles?: string[]
+  /** 角色选项：切换身份用 */
+  roleOptions?: RoleOption[]
 }
 
 /**
@@ -69,6 +80,11 @@ export interface RegisterParams {
 /** 登录 */
 export function login(data: LoginParams) {
   return post<LoginResult>('/auth/login', data)
+}
+
+/** 切换身份（账号有多个角色时），返回对应端的新 token */
+export function switchRole(role: string) {
+  return post<LoginResult>('/auth/switch-role', { role })
 }
 
 /** 注册 */

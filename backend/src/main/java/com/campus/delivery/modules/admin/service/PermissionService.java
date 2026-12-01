@@ -9,8 +9,10 @@ import com.campus.delivery.modules.admin.dto.UserPermItem;
 import com.campus.delivery.modules.admin.entity.SysRole;
 import com.campus.delivery.modules.admin.entity.SysRolePermission;
 import com.campus.delivery.modules.admin.entity.SysUserPermission;
+import com.campus.delivery.modules.admin.entity.SysUserRole;
 import com.campus.delivery.modules.admin.mapper.SysRolePermissionMapper;
 import com.campus.delivery.modules.admin.mapper.SysUserPermissionMapper;
+import com.campus.delivery.modules.admin.mapper.SysUserRoleMapper;
 import com.campus.delivery.modules.user.entity.SysUser;
 import com.campus.delivery.modules.user.mapper.SysUserMapper;
 import com.campus.delivery.security.UserContext;
@@ -82,6 +84,7 @@ public class PermissionService {
 
     private final SysRolePermissionMapper rolePermissionMapper;
     private final SysUserPermissionMapper userPermissionMapper;
+    private final SysUserRoleMapper userRoleMapper;
     private final SysUserMapper sysUserMapper;
     private final RedisTemplate<String, Object> redisTemplate;
     /** 角色字典：角色来自 sys_role 表，不再写死 */
@@ -240,7 +243,16 @@ public class PermissionService {
      * 缓存值用 Map 包一层 {@code {perms:[...]}}，这样“空集合”也能被正确缓存。
      */
     public Set<String> effectivePerms(String userId, String role) {
-        Set<String> owned = new LinkedHashSet<>(permsOf(role));
+        // 用户可能拥有多个角色：权限取所有角色权限的并集
+        Set<String> owned = new LinkedHashSet<>();
+        if (StringUtils.hasText(userId)) {
+            for (String code : roleCodesOf(userId)) {
+                owned.addAll(permsOf(code));
+            }
+        }
+        if (owned.isEmpty() && StringUtils.hasText(role)) {
+            owned.addAll(permsOf(role));
+        }
         if (!StringUtils.hasText(userId)) {
             return owned;
         }
@@ -278,6 +290,24 @@ public class PermissionService {
         return owned;
     }
 
+    /** 用户拥有的全部角色：主角色 + sys_user_role 关联表 */
+    public List<String> roleCodesOf(String userId) {
+        LinkedHashSet<String> codes = new LinkedHashSet<>();
+        SysUser user = sysUserMapper.selectById(userId);
+        if (user != null && StringUtils.hasText(user.getRole())) {
+            codes.add(user.getRole());
+        }
+        for (SysUserRole row : userRoleMapper.selectList(
+                new LambdaQueryWrapper<SysUserRole>()
+                        .eq(SysUserRole::getUserId, userId)
+                        .orderByDesc(SysUserRole::getPrimaryFlag))) {
+            if (StringUtils.hasText(row.getRoleCode())) {
+                codes.add(row.getRoleCode());
+            }
+        }
+        return new ArrayList<>(codes);
+    }
+
     /**
      * 个人权限矩阵：每个权限码的最终状态。
      *
@@ -286,7 +316,10 @@ public class PermissionService {
      */
     public Map<String, Object> userMatrix(String userId) {
         SysUser user = requireUser(userId);
-        Set<String> rolePerms = permsOf(user.getRole());
+        Set<String> rolePerms = new LinkedHashSet<>();
+        for (String code : roleCodesOf(userId)) {
+            rolePerms.addAll(permsOf(code));
+        }
 
         Map<String, String> overrides = new LinkedHashMap<>();
         for (SysUserPermission row : userPermissionMapper.selectList(
@@ -384,29 +417,88 @@ public class PermissionService {
 
     /** 清掉某角色的权限缓存（管理员改了授权后调用） */
     public void evictCache(String role) {
-        Boolean deleted = redisTemplate.delete(RedisKeys.ROLE_PERMISSION + role);
-        log.debug("清理角色权限缓存: role={}, deleted={}", role, deleted);
+        try {
+            Boolean deleted = redisTemplate.delete(RedisKeys.ROLE_PERMISSION + role);
+            log.debug("清理角色权限缓存: role={}, deleted={}", role, deleted);
+        } catch (Exception e) {
+            // Redis 不可用时不影响授权落库：读缓存失败会降级查库
+            log.warn("清理角色权限缓存失败（忽略）: role={}, err={}", role, e.getMessage());
+        }
     }
 
     // ============================ 成员管理 ============================
 
-    /** 成员列表：只取页面需要的字段，不带密码 */
+    /** 成员列表：只取页面需要的字段，不带密码；roles 为全部角色 */
     public List<SysUser> users() {
-        return sysUserMapper.selectList(new LambdaQueryWrapper<SysUser>()
+        List<SysUser> list = sysUserMapper.selectList(new LambdaQueryWrapper<SysUser>()
                 .select(SysUser::getId, SysUser::getUsername, SysUser::getNickname, SysUser::getRole,
                         SysUser::getPhone, SysUser::getStatus, SysUser::getLastLoginTime)
                 .orderByAsc(SysUser::getRole)
                 .orderByAsc(SysUser::getUsername));
+        for (SysUser user : list) {
+            user.setRoles(roleCodesOf(user.getId()));
+        }
+        return list;
     }
 
-    /** 给某个成员分配主体（改 sys_user.role，下一次请求即按新主体校验） */
+    /** 给某个成员分配单个角色（兼容旧接口） */
     public void updateUserRole(String userId, String role) {
-        String normalized = normalizeRole(role);
+        updateUserRoles(userId, List.of(role));
+    }
+
+    /**
+     * 给成员分配多个角色。
+     *
+     * <p>第一个角色为主角色（决定登录端）；允许跨端多角色，
+     * 登录后可通过「切换身份」进入其它端。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void updateUserRoles(String userId, List<String> roles) {
         SysUser user = requireUser(userId);
-        user.setRole(normalized);
+        List<String> normalized = new ArrayList<>();
+        if (roles != null) {
+            for (String role : roles) {
+                if (!StringUtils.hasText(role)) {
+                    continue;
+                }
+                String code = role.trim().toUpperCase();
+                if (!normalized.contains(code)) {
+                    normalized.add(code);
+                }
+            }
+        }
+        if (normalized.isEmpty()) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "至少分配一个角色");
+        }
+
+        String portal = null;
+        for (String code : normalized) {
+            SysRole role = roleService.require(code);
+            if (Integer.valueOf(0).equals(role.getStatus())) {
+                throw new BusinessException(ResultCode.PARAM_ERROR.getCode(),
+                        "角色「" + role.getName() + "」已停用，不能分配");
+            }
+            if (portal == null) {
+                portal = role.getPortal();
+            }
+            // 允许跨端多角色：登录端由主角色决定，前端可「切换身份」
+        }
+
+        // 主角色写回 sys_user.role（登录端/首页仍按它判断）
+        user.setRole(normalized.get(0));
         sysUserMapper.updateById(user);
-        // 角色变了，个人权限的最终集合也变了
+
+        userRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>()
+                .eq(SysUserRole::getUserId, userId));
+        for (int i = 0; i < normalized.size(); i++) {
+            SysUserRole row = new SysUserRole();
+            row.setUserId(userId);
+            row.setRoleCode(normalized.get(i));
+            row.setPrimaryFlag(i == 0 ? 1 : 0);
+            userRoleMapper.insert(row);
+        }
         evictUserCache(userId);
+        log.info("分配角色: userId={}, roles={}", userId, normalized);
     }
 
     /** 新增成员：账号唯一，密码缺省用 {@link #DEFAULT_PASSWORD} */
@@ -432,6 +524,14 @@ public class PermissionService {
         user.setPassword(PasswordGenerator.encode(
                 StringUtils.hasText(rawPassword) ? rawPassword : DEFAULT_PASSWORD));
         sysUserMapper.insert(user);
+
+        // 同步写入用户-角色关联（主角色）
+        SysUserRole link = new SysUserRole();
+        link.setUserId(user.getId());
+        link.setRoleCode(normalized);
+        link.setPrimaryFlag(1);
+        userRoleMapper.insert(link);
+
         log.info("新增成员: username={}, role={}", user.getUsername(), normalized);
         return user;
     }
@@ -469,6 +569,11 @@ public class PermissionService {
         }
         // SysUser.deleted 上有 @TableLogic，deleteById 实际是 UPDATE deleted = 1
         sysUserMapper.deleteById(userId);
+        // 清理角色关联与个人权限覆盖
+        userRoleMapper.delete(new LambdaQueryWrapper<SysUserRole>()
+                .eq(SysUserRole::getUserId, userId));
+        userPermissionMapper.delete(new LambdaQueryWrapper<SysUserPermission>()
+                .eq(SysUserPermission::getUserId, userId));
         log.warn("删除成员（逻辑删除）: userId={}, username={}, role={}",
                 user.getId(), user.getUsername(), user.getRole());
     }

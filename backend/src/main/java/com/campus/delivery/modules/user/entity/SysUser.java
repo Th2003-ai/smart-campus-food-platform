@@ -1,6 +1,7 @@
 package com.campus.delivery.modules.user.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
@@ -8,6 +9,7 @@ import lombok.Data;
 
 import java.io.Serializable;
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 账号表（四种角色共用的登录底座）。
@@ -27,8 +29,12 @@ public class SysUser implements Serializable {
     /** BCrypt 加盐哈希，禁止明文 */
     private String password;
 
-    /** STUDENT / MERCHANT / RIDER / ADMIN */
+    /** STUDENT / MERCHANT / RIDER / ADMIN（主角色，决定登录端） */
     private String role;
+
+    /** 该用户拥有的全部角色（查询时填充，不落库） */
+    @TableField(exist = false)
+    private List<String> roles;
 
     private String nickname;
 

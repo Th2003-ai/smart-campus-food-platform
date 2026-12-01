@@ -67,6 +67,21 @@
         </nav>
 
         <div class="header-actions">
+          <el-dropdown v-if="multiRole" @command="onSwitchRole">
+            <span class="user-chip">切换身份 ▾</span>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item
+                  v-for="role in userStore.roleOptions"
+                  :key="role.code"
+                  :command="role.code"
+                  :disabled="role.code === userStore.role"
+                >
+                  {{ role.name }} · {{ portalText(role.portal) }}
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
           <template v-if="isRider">
             <el-switch
               v-model="online"
@@ -157,6 +172,38 @@ async function refreshUnread() {
 
 function badgeOf(path: string) {
   return path === '/student/messages' || path === '/admin/support' ? unread.value : 0
+}
+
+/** 多角色（可跨端）时才显示「切换身份」 */
+const multiRole = computed(() => userStore.roleOptions.length > 1)
+
+const PORTAL_TEXT: Record<string, string> = {
+  STUDENT: '学生端',
+  MERCHANT: '商户端',
+  RIDER: '骑手端',
+  ADMIN: '管理端'
+}
+
+function portalText(portal?: string) {
+  if (!portal) {
+    return ''
+  }
+  return PORTAL_TEXT[portal.toUpperCase()] || portal
+}
+
+async function onSwitchRole(code: string) {
+  if (!code || code === userStore.role) {
+    return
+  }
+  try {
+    await userStore.switchRole(code)
+    ElMessage.success(`已切换为${portalText(userStore.portal)}`)
+    // 换 token/端后整页重载，避免残留旧端的页面状态
+    window.location.hash = userStore.home
+    window.location.reload()
+  } catch {
+    // 拦截器已提示
+  }
 }
 
 const portal = computed(() => (userStore.currentPortal || '').toUpperCase())

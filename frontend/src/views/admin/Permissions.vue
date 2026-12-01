@@ -47,9 +47,16 @@
         <el-table-column prop="username" label="账号" width="140" />
         <el-table-column prop="nickname" label="昵称" min-width="140" />
         <el-table-column prop="phone" label="手机号" width="140" />
-        <el-table-column label="主体（角色）" width="150">
+        <el-table-column label="角色（可多选）" width="240">
           <template #default="{ row }">
-            <el-select v-model="row.role" size="small" @change="(v: string) => changeRole(row, v)">
+            <el-select
+              v-model="row.roles"
+              multiple
+              collapse-tags
+              size="small"
+              placeholder="至少一个角色"
+              @change="(v: string[]) => changeRoles(row, v)"
+            >
               <el-option v-for="r in roles" :key="r" :label="roleText(r)" :value="r" />
             </el-select>
           </template>
@@ -74,7 +81,8 @@
         </el-table-column>
       </el-table>
       <div class="hint">
-        改主体立即生效：该成员下一次请求就按新主体校验接口。停用后无法登录。
+        角色可多选（可跨端），<b>第一个为主角色</b>，决定登录后先进入哪个端；账号有多个角色时，
+        顶部会出现「切换身份」。权限取所有角色的并集。停用角色不可分配。
         新增成员默认密码 <code class="code">Campus@2026</code>。
       </div>
     </el-card>
@@ -181,6 +189,7 @@ import {
   saveRolePerms,
   saveUserPerms,
   updateUserRole,
+  updateUserRoles,
   updateUserStatus,
   userPermMatrix,
   type CreateUserParams,
@@ -357,7 +366,14 @@ async function loadMatrix() {
 async function loadUsers() {
   userLoading.value = true
   try {
-    users.value = await permUsers()
+    const list = await permUsers()
+    // 兼容旧后端：没有 roles 时用主角色兜底
+    list.forEach((user) => {
+      if (!user.roles || !user.roles.length) {
+        user.roles = user.role ? [user.role] : []
+      }
+    })
+    users.value = list
   } finally {
     userLoading.value = false
   }
@@ -377,10 +393,21 @@ async function saveRole() {
   }
 }
 
-async function changeRole(row: SysUserRow, role: string) {
-  await updateUserRole(row.id, role)
-  ElMessage.success(`${row.username} 已设为 ${roleText(role)}`)
-  await loadUsers()
+async function changeRoles(row: SysUserRow, roles: string[]) {
+  if (!roles || !roles.length) {
+    ElMessage.warning('至少保留一个角色')
+    await loadUsers()
+    return
+  }
+  try {
+    await updateUserRoles(row.id, roles)
+    ElMessage.success(
+      `${row.username} 的角色已更新：${roles.map((r) => roleText(r)).join('、')}`
+    )
+    await loadUsers()
+  } catch {
+    await loadUsers()
+  }
 }
 
 async function toggleStatus(row: SysUserRow) {

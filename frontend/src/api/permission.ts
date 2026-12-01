@@ -21,7 +21,10 @@ export interface SysUserRow {
   id: string
   username: string
   nickname?: string
+  /** 主角色（决定登录端） */
   role: string
+  /** 全部角色（多对多）；第一个为主角色 */
+  roles?: string[]
   phone?: string
   status?: number
   lastLoginTime?: string
@@ -66,6 +69,11 @@ export function createPermUser(data: CreateUserParams) {
 
 export function updateUserRole(id: string, role: string) {
   return put<void>(`/admin/perm/users/${id}/role`, { role })
+}
+
+/** 给成员分配多个角色（第一个为主角色） */
+export function updateUserRoles(id: string, roles: string[]) {
+  return put<void>(`/admin/perm/users/${id}/roles`, { roles })
 }
 
 /** 启用 / 停用（0 停用 1 启用） */

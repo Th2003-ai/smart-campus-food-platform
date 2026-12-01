@@ -4,6 +4,7 @@ import lombok.Data;
 
 import java.io.Serializable;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 登录响应。前端把 token 存入 Pinia 与 localStorage，后续请求放在 Authorization 头。
@@ -39,4 +40,10 @@ public class LoginResponse implements Serializable {
      * 两边判断口径一致。ADMIN 会拿到 admin:all 通配码。
      */
     private List<String> perms;
+
+    /** 该用户拥有的全部角色编码（多角色，可跨端） */
+    private List<String> roles;
+
+    /** 角色选项：{code, name, portal}，供前端「切换身份」下拉展示 */
+    private List<Map<String, String>> roleOptions;
 }
