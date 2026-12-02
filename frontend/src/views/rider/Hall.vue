@@ -90,8 +90,8 @@ import { useUserStore } from '@/store/user'
 import { money } from '@/utils/dict'
 
 const userStore = useUserStore()
-/** 只有被授予 rider:grab 才能抢单（管理端收回后按钮直接消失） */
-const canGrab = ref(userStore.hasPerm('rider:grab'))
+/** 只有用户组勾了 rider.grab 才能抢单（管理端收回后按钮直接消失） */
+const canGrab = ref(userStore.hasPerm('rider.grab'))
 
 const orders = ref<Order[]>([])
 const loading = ref(false)

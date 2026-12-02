@@ -72,6 +72,38 @@ public class GroupPermissionService {
         return ids;
     }
 
+    /**
+     * Role codes of one user: the {@code code} of every group he belongs to.
+     *
+     * <p>{@code sys_group.code} is identical to {@code sys_role.code}
+     * (STUDENT/MERCHANT/RIDER/ADMIN), so a group is also a role. Falls back to
+     * {@code sys_user.role} when the user has no group link yet, letting legacy
+     * accounts still log in.
+     */
+    public List<String> roleCodesOf(String userId) {
+        if (!StringUtils.hasText(userId)) {
+            return List.of();
+        }
+        LinkedHashSet<String> codes = new LinkedHashSet<>();
+        List<String> groupIds = groupIdsOf(userId);
+        if (!groupIds.isEmpty()) {
+            groupMapper.selectList(Wrappers.<SysGroup>lambdaQuery()
+                            .in(SysGroup::getId, groupIds))
+                    .forEach(g -> {
+                        if (StringUtils.hasText(g.getCode())) {
+                            codes.add(g.getCode());
+                        }
+                    });
+        }
+        if (codes.isEmpty()) {
+            SysUser user = sysUserMapper.selectById(userId);
+            if (user != null && StringUtils.hasText(user.getRole())) {
+                codes.add(user.getRole());
+            }
+        }
+        return new ArrayList<>(codes);
+    }
+
     /** module.method set of one user (union of all his groups), cached in redis */
     public Set<String> privKeysOf(String userId) {
         if (!StringUtils.hasText(userId)) {

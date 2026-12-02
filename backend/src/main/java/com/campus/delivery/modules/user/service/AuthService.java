@@ -5,7 +5,7 @@ import com.campus.delivery.common.api.ResultCode;
 import com.campus.delivery.common.constant.RedisKeys;
 import com.campus.delivery.common.exception.BusinessException;
 import com.campus.delivery.common.util.PasswordGenerator;
-import com.campus.delivery.modules.admin.service.PermissionService;
+import com.campus.delivery.modules.admin.service.GroupPermissionService;
 import com.campus.delivery.modules.delivery.service.DeliveryService;
 import com.campus.delivery.modules.shop.service.ShopService;
 import com.campus.delivery.modules.user.dto.LoginRequest;
@@ -71,8 +71,8 @@ public class AuthService {
     private final ShopService shopService;
     /** 骑手档案由配送域写入 */
     private final DeliveryService deliveryService;
-    /** 角色授权矩阵（登录时下发权限码） */
-    private final PermissionService permissionService;
+    /** 用户组授权（禅道模式：登录时下发 module.method 并集） */
+    private final GroupPermissionService groupPermissionService;
     /** 角色字典（角色来自 sys_role，不再是枚举） */
     private final RoleService roleService;
 
@@ -91,8 +91,8 @@ public class AuthService {
         if (!PasswordGenerator.matches(request.getPassword(), user.getPassword())) {
             throw new BusinessException(CODE_LOGIN_FAILED, "账号或密码错误");
         }
-        // 角色必须在 sys_role 中存在且启用：主角色不能用时，自动退到该账号其它可用角色
-        List<String> roleCodes = permissionService.roleCodesOf(user.getId());
+        // 角色来自用户所属用户组（禅道模式）：主角色不能用时，自动退到该账号其它可用组
+        List<String> roleCodes = groupPermissionService.roleCodesOf(user.getId());
         if (StringUtils.hasText(request.getRole())
                 && roleCodes.stream().noneMatch(code -> code.equalsIgnoreCase(request.getRole()))) {
             throw new BusinessException(CODE_ROLE_MISMATCH, "账号角色与当前登录入口不匹配");
@@ -126,7 +126,7 @@ public class AuthService {
             throw new BusinessException(ResultCode.UNAUTHORIZED);
         }
         String target = roleCode.trim().toUpperCase();
-        if (!permissionService.roleCodesOf(userId).contains(target)) {
+        if (!groupPermissionService.roleCodesOf(userId).contains(target)) {
             throw new BusinessException(ResultCode.FORBIDDEN.getCode(), "该账号没有这个角色");
         }
         SysRole role = roleService.requireEnabled(target);
@@ -173,10 +173,10 @@ public class AuthService {
         response.setHomePath(role.getHomePath());
         response.setAvatar(user.getAvatar());
         response.setExpiresIn(jwtUtils.getExpireMinutes() * 60);
-        // 权限取所有角色的并集，前端据此渲染菜单/按钮
-        response.setPerms(new ArrayList<>(permissionService.effectivePerms(user.getId(), role.getCode())));
+        // 权限取所有用户组的并集（module.method），前端据此渲染菜单/按钮
+        response.setPerms(new ArrayList<>(groupPermissionService.privKeysOf(user.getId())));
 
-        List<String> roleCodes = permissionService.roleCodesOf(user.getId());
+        List<String> roleCodes = groupPermissionService.roleCodesOf(user.getId());
         response.setRoles(roleCodes);
         List<Map<String, String>> options = new ArrayList<>();
         for (String code : roleCodes) {
