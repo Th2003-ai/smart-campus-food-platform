@@ -1,0 +1,13 @@
+# 语音点餐服务依赖（Python 3.10+）
+# 安装：pip install -r requirements.txt
+# CPU 版 torch（体积小很多）：
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+torch
+torchaudio
+funasr
+modelscope
+fastapi
+uvicorn[standard]
+httpx
+soundfile
+numpy

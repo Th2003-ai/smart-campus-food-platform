@@ -52,6 +52,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: 'AI 点餐' }
       },
       {
+        path: 'voice',
+        name: 'StudentVoice',
+        component: () => import('@/views/student/VoiceOrder.vue'),
+        meta: { title: '语音点餐' }
+      },
+      {
         path: 'shop/:shopId',
         name: 'StudentShop',
         component: () => import('@/views/student/Shop.vue'),
@@ -284,6 +290,12 @@ const routes: RouteRecordRaw[] = [
         name: 'AdminGroups',
         component: () => import('@/views/admin/Groups.vue'),
         meta: { title: '用户组权限' }
+      },
+      {
+        path: 'monitor',
+        name: 'AdminMonitor',
+        component: () => import('@/views/admin/Monitor.vue'),
+        meta: { title: '运维看板' }
       }
     ]
   },

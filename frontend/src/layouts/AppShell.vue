@@ -225,6 +225,7 @@ const NAV: Record<string, NavItem[]> = {
   STUDENT: [
     { label: '首页', path: '/student/home', icon: '🏠' },
     { label: 'AI 点餐', path: '/student/ai-order', icon: '✨' },
+    { label: '语音点餐', path: '/student/voice', icon: '🎙️' },
     { label: '搜索', path: '/student/search', icon: '🔍' },
     { label: '我的订单', path: '/student/orders', icon: '📋' },
     { label: '饮食分析', path: '/student/diet-report', icon: '📊' },
@@ -260,7 +261,9 @@ const NAV: Record<string, NavItem[]> = {
     { label: '系统配置', path: '/admin/config', icon: '⚙️' },
     { label: '菜单权限树', path: '/admin/menu', icon: '🌳' },
     { label: '角色管理', path: '/admin/roles', icon: '🧩' },
-    { label: '角色权限', path: '/admin/permissions', icon: '🔐' }
+    { label: '角色权限', path: '/admin/permissions', icon: '🔐' },
+    { label: '用户组权限', path: '/admin/groups', icon: '👥' },
+    { label: '运维看板', path: '/admin/monitor', icon: '📈' }
   ]
 }
 
