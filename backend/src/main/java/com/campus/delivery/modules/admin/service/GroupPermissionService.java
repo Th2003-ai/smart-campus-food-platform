@@ -40,19 +40,25 @@ import java.util.UUID;
  *       admin UI for now - business services keep their own row level filters.</li>
  * </ul>
  */
+// =====================================================================
+// 【权限第二站】禅道式权限模型的“大脑”：负责算出“一个用户有哪些权限”，并管理 Redis 缓存。
+// 禅道五条核心：① 用户不直接绑权限，权限配在“用户组”上；② 权限项 = 模块.方法；
+// ③ 一人可属多组，权限取并集；④ 默认拒绝（没配就 403）；⑤ ADMIN 绕过一切。
+// =====================================================================
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class GroupPermissionService {
 
-    private static final String CACHE_KEY = "auth:gpriv:";
-    private static final Duration CACHE_TTL = Duration.ofMinutes(30);
+    private static final String CACHE_KEY = "auth:gpriv:";        // Redis 缓存 key 前缀，完整 key = auth:gpriv:{userId}
+    private static final Duration CACHE_TTL = Duration.ofMinutes(30); // 缓存有效期 30 分钟
     private static final String ADMIN_ROLE = "ADMIN";
 
-    private final SysGroupMapper groupMapper;
-    private final SysGroupUserMapper groupUserMapper;
-    private final SysGroupPrivMapper groupPrivMapper;
-    private final SysUserMapper sysUserMapper;
+    // 下面 4 个 Mapper 分别操作三张权限表 + 用户表；redisTemplate 负责读写缓存
+    private final SysGroupMapper groupMapper;                     // sys_group 用户组表
+    private final SysGroupUserMapper groupUserMapper;             // sys_group_user 组↔用户关系表
+    private final SysGroupPrivMapper groupPrivMapper;             // sys_group_priv 组↔权限表
+    private final SysUserMapper sysUserMapper;                    // sys_user 用户表
     private final StringRedisTemplate redisTemplate;
 
     // ------------------------------------------------------------ effective privileges
@@ -84,9 +90,10 @@ public class GroupPermissionService {
         if (!StringUtils.hasText(userId)) {
             return List.of();
         }
-        LinkedHashSet<String> codes = new LinkedHashSet<>();
-        List<String> groupIds = groupIdsOf(userId);
+        LinkedHashSet<String> codes = new LinkedHashSet<>(); // LinkedHashSet 自动去重并保持顺序
+        List<String> groupIds = groupIdsOf(userId);          // 先查这个用户属于哪些组
         if (!groupIds.isEmpty()) {
+            // 组的 code 就是角色码（STUDENT/MERCHANT/RIDER/ADMIN），在哪个组就具备哪个角色
             groupMapper.selectList(Wrappers.<SysGroup>lambdaQuery()
                             .in(SysGroup::getId, groupIds))
                     .forEach(g -> {
@@ -96,6 +103,7 @@ public class GroupPermissionService {
                     });
         }
         if (codes.isEmpty()) {
+            // 兜底：老账号没配组时，退回 sys_user.role，保证历史账号也能正常登录
             SysUser user = sysUserMapper.selectById(userId);
             if (user != null && StringUtils.hasText(user.getRole())) {
                 codes.add(user.getRole());
@@ -110,24 +118,29 @@ public class GroupPermissionService {
             return Set.of();
         }
         String key = CACHE_KEY + userId;
+        // 第一步：先查 Redis 缓存，命中就直接返回，不碰数据库（性能好）
         try {
             String cached = redisTemplate.opsForValue().get(key);
             if (cached != null) {
                 if (cached.isEmpty()) {
                     return Set.of();
                 }
-                return new LinkedHashSet<>(List.of(cached.split(",")));
+                return new LinkedHashSet<>(List.of(cached.split(","))); // 缓存里用逗号拼接，拆开还原成集合
             }
         } catch (Exception e) {
+            // Redis 异常不影响主流程：降级为直接查数据库
             log.warn("read group privilege cache failed: userId={}, err={}", userId, e.getMessage());
         }
+        // 第二步：缓存没命中，查用户所在组，再查这些组的全部权限
         List<String> groupIds = groupIdsOf(userId);
         Set<String> keys = new LinkedHashSet<>();
         if (!groupIds.isEmpty()) {
+            // 多组权限一次性查出，每条拼成 模块.方法；Set 自动去重 = 多组取并集
             groupPrivMapper.selectList(Wrappers.<SysGroupPriv>lambdaQuery()
                             .in(SysGroupPriv::getGroupId, groupIds))
                     .forEach(p -> keys.add(p.getModule() + "." + p.getMethod()));
         }
+        // 第三步：把结果写回缓存，30 分钟内的请求直接复用
         try {
             redisTemplate.opsForValue().set(key, String.join(",", keys), CACHE_TTL);
         } catch (Exception e) {
@@ -136,13 +149,15 @@ public class GroupPermissionService {
         return keys;
     }
 
+    // 回答“某用户有没有某接口权限”：管理员直接 true；其他人看权限集合里是否包含这个 模块.方法
     public boolean hasPriv(String userId, String role, String module, String method) {
         if (isAdmin(role)) {
-            return true;
+            return true; // ADMIN 绕过
         }
         return privKeysOf(userId).contains(module + "." + method);
     }
 
+    // 主动清掉某个用户的缓存——这是“改权限立刻生效”的关键：缓存一删，下次请求就重新查库
     public void evictUser(String userId) {
         if (StringUtils.hasText(userId)) {
             try {
@@ -153,6 +168,7 @@ public class GroupPermissionService {
         }
     }
 
+    // 清掉整个组的缓存：先查出组内所有成员，逐个清（组权限一变，全组人都要重新加载）
     private void evictGroup(String groupId) {
         List<SysGroupUser> rows = groupUserMapper.selectList(Wrappers.<SysGroupUser>lambdaQuery()
                 .eq(SysGroupUser::getGroupId, groupId));
@@ -203,14 +219,16 @@ public class GroupPermissionService {
     }
 
     /** replace the whole privilege set of one group (same semantics as ZenTao save) */
-    @Transactional
+    @Transactional // 全量覆盖保存（禅道语义）：删和插放在同一个事务里，要么全成功要么全回滚
     public void saveGroupPriv(String groupId, List<Map<String, String>> items) {
         SysGroup group = groupMapper.selectById(groupId);
         if (group == null) {
             throw new BusinessException(ResultCode.NOT_FOUND);
         }
+        // 1) 先删掉这个组的所有旧权限，不管你实际改了几个
         groupPrivMapper.delete(Wrappers.<SysGroupPriv>lambdaQuery().eq(SysGroupPriv::getGroupId, groupId));
         if (items != null) {
+            // 2) 再把页面勾选的权限一条条插回去
             for (Map<String, String> item : items) {
                 String module = item.get("module");
                 String method = item.get("method");
@@ -226,6 +244,7 @@ public class GroupPermissionService {
                 groupPrivMapper.insert(p);
             }
         }
+        // 3) 清缓存，组内成员下一个请求立刻拿到新权限（不用重启、不用等30分钟）
         evictGroup(groupId);
         log.info("group privilege saved: group={}, items={}", groupId, items == null ? 0 : items.size());
     }
@@ -287,14 +306,16 @@ public class GroupPermissionService {
         return out;
     }
 
-    @Transactional
+    @Transactional // 给一个用户分配组（全量覆盖），同样在事务里完成
     public void setUserGroups(String userId, List<String> groupIds) {
         SysUser user = sysUserMapper.selectById(userId);
         if (user == null) {
             throw new BusinessException(ResultCode.NOT_FOUND);
         }
+        // 1) 先删掉这个用户的旧组关系
         groupUserMapper.delete(Wrappers.<SysGroupUser>lambdaQuery().eq(SysGroupUser::getUserId, userId));
         if (groupIds != null) {
+            // 2) 再按新选择插关系（一个人可属多个组）
             for (String groupId : groupIds) {
                 if (!StringUtils.hasText(groupId) || groupMapper.selectById(groupId) == null) {
                     continue;
@@ -305,6 +326,7 @@ public class GroupPermissionService {
                 groupUserMapper.insert(link);
             }
         }
+        // 3) 清该用户缓存，新身份下一个请求立即生效
         evictUser(userId);
     }
 }
