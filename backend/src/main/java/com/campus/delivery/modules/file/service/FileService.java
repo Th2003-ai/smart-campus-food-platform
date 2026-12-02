@@ -78,6 +78,10 @@ public class FileService {
     @Value("${campus.file.local-path:./uploads}")
     private String uploadRoot;
 
+    /** CDN 域名前缀：为空走本地后端，配置后文件地址指向 CDN（回源对象存储/后端） */
+    @Value("${campus.file.cdn-base:}")
+    private String cdnBase;
+
     // ==================================================================
     // 1) 初始化：秒传 / 续传 / 新建
     // ==================================================================
@@ -392,8 +396,23 @@ public class FileService {
         return String.format("%06d.part", index);
     }
 
+    /**
+     * 文件访问地址。
+     *
+     * <p>未配置 CDN（cdn-base 为空）：返回本地后端相对路径，由当前后端提供下载；
+     * 配置了 CDN：返回 CDN 域名 + 文件路径，用户就近访问 CDN 节点，CDN 未命中再回源。
+     */
     private String downloadUrl(String fileId) {
-        return "/api/files/" + fileId + "/download";
+        String localPath = "/api/files/" + fileId + "/download";
+        if (!StringUtils.hasText(cdnBase)) {
+            return localPath;
+        }
+        String base = cdnBase.trim();
+        if (base.endsWith("/")) {
+            base = base.substring(0, base.length() - 1);
+        }
+        // CDN 直连回源路径，不再带本地上下文 /api
+        return base + "/files/" + fileId + "/download";
     }
 
     private ChunkInitResponse buildResponse(FileRecord record) {

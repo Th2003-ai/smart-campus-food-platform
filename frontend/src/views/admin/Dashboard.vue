@@ -107,7 +107,13 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import * as echarts from 'echarts'
+// 按需引入 echarts：只注册本页用到的折线/柱状/饼图与必要组件，替代全量 import *
+import { init, use, type ECharts } from 'echarts/core'
+import { BarChart, LineChart, PieChart } from 'echarts/charts'
+import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
+import { CanvasRenderer } from 'echarts/renderers'
+
+use([CanvasRenderer, LineChart, BarChart, PieChart, GridComponent, TooltipComponent, LegendComponent])
 
 import {
   dashboardCategoryShare,
@@ -132,9 +138,9 @@ const trendRef = ref<HTMLElement>()
 const pieRef = ref<HTMLElement>()
 const hourRef = ref<HTMLElement>()
 
-let trendChart: echarts.ECharts | null = null
-let pieChart: echarts.ECharts | null = null
-let hourChart: echarts.ECharts | null = null
+let trendChart: ECharts | null = null
+let pieChart: ECharts | null = null
+let hourChart: ECharts | null = null
 
 function n(key: string): number {
   const v = Number(overview.value[key])
@@ -167,7 +173,7 @@ async function loadTrend() {
 
     await nextTick()
     if (!trendRef.value) return
-    if (!trendChart) trendChart = echarts.init(trendRef.value)
+    if (!trendChart) trendChart = init(trendRef.value)
     trendChart.setOption({
       tooltip: { trigger: 'axis' },
       legend: { data: ['订单量', '销售额'] },
@@ -193,7 +199,7 @@ async function loadCharts() {
     await nextTick()
 
     if (pieRef.value) {
-      if (!pieChart) pieChart = echarts.init(pieRef.value)
+      if (!pieChart) pieChart = init(pieRef.value)
       pieChart.setOption({
         tooltip: { trigger: 'item' },
         series: [
@@ -210,7 +216,7 @@ async function loadCharts() {
     }
 
     if (hourRef.value) {
-      if (!hourChart) hourChart = echarts.init(hourRef.value)
+      if (!hourChart) hourChart = init(hourRef.value)
       hourChart.setOption({
         tooltip: { trigger: 'axis' },
         grid: { left: 45, right: 20, top: 20, bottom: 30 },
