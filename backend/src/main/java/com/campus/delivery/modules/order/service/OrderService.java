@@ -88,6 +88,7 @@ public class OrderService {
     private final OrderMessageProducer orderMessageProducer;
     /** Kafka 生产者：同一条订单消息再投一份到 topic，与 RabbitMQ 并行 */
     private final KafkaOrderProducer kafkaOrderProducer;
+    private final com.campus.delivery.modules.behavior.service.BehaviorService behaviorService;
 
     // ==================================================================
     // 学生端
@@ -268,6 +269,16 @@ public class OrderService {
         for (OrderItem orderItem : orderItems) {
             orderItem.setOrderId(order.getId());
             orderItemMapper.insert(orderItem);
+        }
+
+        // 3.1) 行为采集：下单也记一条 ORDER（供实时热度与推荐使用，失败不影响下单）
+        for (OrderItem orderItem : orderItems) {
+            try {
+                behaviorService.record(userId, "STUDENT", orderItem.getDishId(), shopId, "ORDER");
+            } catch (Exception e) {
+                log.warn("【行为采集】下单行为记录失败，不影响下单: dishId={}, err={}",
+                        orderItem.getDishId(), e.getMessage());
+            }
         }
 
         // 3.5) 收款：余额支付扣 student.balance（不足则抛异常回滚整单），并写 payment_record
