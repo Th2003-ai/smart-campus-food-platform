@@ -24,4 +24,13 @@ public class KafkaTopicConfig {
                 .replicas(1)
                 .build();
     }
+
+    /** 行为 topic：Flink 侧按 dishId 分组统计，分区数与订单 topic 保持一致 */
+    @Bean
+    public NewTopic behaviorTopic() {
+        return TopicBuilder.name(MqConstants.BEHAVIOR_TOPIC)
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
 }

@@ -86,6 +86,7 @@ import { ElMessage } from 'element-plus'
 
 import { getDishDetail, type Dish } from '@/api/dish'
 import { addToCart } from '@/api/cart'
+import { recordBehavior } from '@/api/behavior'
 import { getDietProfile } from '@/api/user'
 import { useCartStore } from '@/store/cart'
 import { money, splitCsv } from '@/utils/dict'
@@ -126,6 +127,8 @@ async function load() {
   loading.value = true
   try {
     dish.value = await getDishDetail(dishId)
+    // 行为采集：浏览一次上报一次（失败不影响页面）
+    recordBehavior({ dishId, shopId: dish.value.shopId, action: 'VIEW' }).catch(() => {})
   } catch {
     // 拦截器已提示
   } finally {
@@ -151,6 +154,7 @@ async function onAdd() {
   adding.value = true
   try {
     await addToCart({ dishId: dish.value.id, quantity: quantity.value })
+    recordBehavior({ dishId: dish.value.id, shopId: dish.value.shopId, action: 'ADD_CART' }).catch(() => {})
     ElMessage.success('已加入购物车')
     await cartStore.refresh()
   } catch {

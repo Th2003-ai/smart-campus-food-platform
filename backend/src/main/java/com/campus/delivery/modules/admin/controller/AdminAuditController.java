@@ -2,6 +2,7 @@ package com.campus.delivery.modules.admin.controller;
 
 import com.campus.delivery.common.api.Result;
 import com.campus.delivery.modules.admin.service.AdminAuditService;
+import com.campus.delivery.modules.log.annotation.OpLog;
 import com.campus.delivery.security.RequiresRole;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -60,6 +61,7 @@ public class AdminAuditController {
     // ------------------------------------------------------------------
 
     @Operation(summary = "审核商户", description = "pass=true 通过，false 驳回（驳回必须填写 remark）")
+    @OpLog(module = "审核管理", action = "审核商户")
     @PostMapping("/merchant/{id}")
     public Result<Void> auditMerchant(@PathVariable String id,
                                       @RequestParam boolean pass,
@@ -69,6 +71,7 @@ public class AdminAuditController {
     }
 
     @Operation(summary = "审核骑手", description = "pass=true 通过，false 驳回（驳回必须填写 remark）")
+    @OpLog(module = "审核管理", action = "审核骑手")
     @PostMapping("/rider/{id}")
     public Result<Void> auditRider(@PathVariable String id,
                                    @RequestParam boolean pass,
@@ -78,6 +81,7 @@ public class AdminAuditController {
     }
 
     @Operation(summary = "封禁/解封店铺", description = "ban=true 封禁（同时置为休息中），false 解封")
+    @OpLog(module = "审核管理", action = "封禁/解封店铺")
     @PostMapping("/shop/{id}/ban")
     public Result<Void> banShop(@PathVariable String id, @RequestParam boolean ban) {
         adminAuditService.banShop(id, ban);

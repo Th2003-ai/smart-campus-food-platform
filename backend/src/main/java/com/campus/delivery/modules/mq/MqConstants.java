@@ -26,4 +26,7 @@ public final class MqConstants {
 
     /** 订单消费组（同一组内多实例会分摊分区，实现并行消费） */
     public static final String ORDER_CREATE_GROUP = "g.order.create";
+
+    /** 用户行为 topic（按 dishId 哈希分区，供 Flink 实时热度统计） */
+    public static final String BEHAVIOR_TOPIC = "t.behavior";
 }
