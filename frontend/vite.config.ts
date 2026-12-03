@@ -2,11 +2,22 @@ import { fileURLToPath, URL } from 'node:url'
 
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
+import AutoImport from 'unplugin-auto-import/vite'
+import Components from 'unplugin-vue-components/vite'
+import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 
 // 开发环境：前端 5173，后端 8080（context-path 为 /api）
 // 通过代理转发 /api，前端代码里只写相对路径，避免硬编码后端地址。
 export default defineConfig({
-  plugins: [vue()],
+  // 构建产物静态资源前缀：打包时设置 VITE_CDN_BASE=https://cdn.example.com/，
+  // 生成的 JS/CSS 会引用 CDN 地址；开发态或本地默认 '/'，不影响 5173 调试。
+  base: process.env.VITE_CDN_BASE || '/',
+  plugins: [
+    vue(),
+    // element-plus 按需自动引入：模板组件与命令式 API 自动导入，对应样式也按需加载
+    AutoImport({ resolvers: [ElementPlusResolver()] }),
+    Components({ resolvers: [ElementPlusResolver()] })
+  ],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url))
@@ -42,6 +53,21 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: false,
-    chunkSizeWarningLimit: 1500
+    chunkSizeWarningLimit: 1500,
+    rollupOptions: {
+      output: {
+        // 第三方库分包：把大块头拆成独立 chunk，浏览器可并行下载并长期缓存，
+        // 避免全部塞进主包导致首屏被一个超大 JS 阻塞。
+        manualChunks: (id: string) => {
+          if (!id.includes('node_modules')) return undefined
+          if (id.includes('echarts') || id.includes('zrender')) return 'echarts'
+          // element-plus（含 @element-plus 图标）不强制合并：配合按需引入，
+          // 让各路由只加载自己用到的组件，共享部分由 Rollup 自动提取为公共 chunk
+          if (id.includes('element-plus')) return undefined
+          if (id.includes('vue') || id.includes('pinia')) return 'vue-vendor'
+          return 'vendor'
+        }
+      }
+    }
   }
 })

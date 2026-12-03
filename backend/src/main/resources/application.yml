@@ -107,6 +107,8 @@ campus:
     storage: ${FILE_STORAGE:local}
     local-path: ${UPLOAD_LOCAL_PATH:./uploads}
     url-prefix: /static
+    # CDN 域名前缀：配置后文件下载地址走 CDN（如 https://cdn.example.com）；留空则走本地后端相对路径
+    cdn-base: ${FILE_CDN_BASE:}
   # 跨域允许来源（前端开发服务器地址，多个用英文逗号分隔）
   # 注意：必须写成逗号分隔的字符串，不能用 YAML 列表（- 开头），
   #       否则 WebMvcConfig 的 @Value("${campus.cors.allowed-origins}") 无法解析。

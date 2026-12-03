@@ -259,9 +259,6 @@ const NAV: Record<string, NavItem[]> = {
     { label: '客服工单', path: '/admin/tickets', icon: '🎫' },
     { label: '客服工作台', path: '/admin/support', icon: '💬' },
     { label: '系统配置', path: '/admin/config', icon: '⚙️' },
-    { label: '菜单权限树', path: '/admin/menu', icon: '🌳' },
-    { label: '角色管理', path: '/admin/roles', icon: '🧩' },
-    { label: '角色权限', path: '/admin/permissions', icon: '🔐' },
     { label: '用户组权限', path: '/admin/groups', icon: '👥' },
     { label: '运维看板', path: '/admin/monitor', icon: '📈' }
   ]

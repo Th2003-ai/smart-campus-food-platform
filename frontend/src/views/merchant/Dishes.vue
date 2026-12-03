@@ -150,8 +150,8 @@ import { getMyShop } from '@/api/shop'
 import { useUserStore } from '@/store/user'
 
 const userStore = useUserStore()
-/** 只有被授予 dish:write 才能增删改菜品（管理员改完授权后按钮会跟着消失） */
-const canWrite = computed(() => userStore.hasPerm('dish:write'))
+/** 只有用户组勾了 merchantdish.save 才能增删改菜品（管理员改完授权后按钮会跟着消失） */
+const canWrite = computed(() => userStore.hasPerm('merchantdish.save'))
 
 const categories = ref<DishCategory[]>([])
 const dishes = ref<Dish[]>([])
