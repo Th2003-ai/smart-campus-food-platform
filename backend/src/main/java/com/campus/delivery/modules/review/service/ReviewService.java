@@ -254,6 +254,9 @@ public class ReviewService {
         reviewMapper.updateById(review);
 
         if (tags != null) {
+            // 先删后插：同一条评价可能被自动分析、手动重分析、失败重试多次，
+            // 只追加会导致 review_tag 重复累积，标签云词频被成倍放大
+            reviewTagMapper.deleteByReviewId(reviewId);
             for (ReviewTagDTO tag : tags) {
                 reviewTagMapper.insert(UUID.randomUUID().toString().replace("-", ""),
                         reviewId, review.getShopId(), tag.getTagName(), tag.getTagType(), tag.getSentiment());

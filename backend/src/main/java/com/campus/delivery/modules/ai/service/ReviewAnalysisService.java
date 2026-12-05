@@ -115,7 +115,9 @@ public class ReviewAnalysisService {
         List<ReviewTagDTO> tags = new ArrayList<>();
         for (JsonNode node : json.path("tags")) {
             ReviewTagDTO tag = new ReviewTagDTO();
-            tag.setTagName(node.path("tagName").asText(""));
+            // 字段长度对齐数据库：tag_name VARCHAR(50)，超长会直接抛 SQL 异常导致整条分析失败
+            String tagName = node.path("tagName").asText("");
+            tag.setTagName(tagName.length() <= 50 ? tagName : tagName.substring(0, 50));
             tag.setTagType(normalizeType(node.path("tagType").asText("")));
             tag.setSentiment(node.path("sentiment").asInt(CommonEnums.Sentiment.NEUTRAL.getCode()));
             if (StringUtils.hasText(tag.getTagName())) {
@@ -125,6 +127,10 @@ public class ReviewAnalysisService {
 
         Integer sentiment = json.path("sentiment").asInt(CommonEnums.Sentiment.NEUTRAL.getCode());
         String tagsCsv = tags.stream().map(ReviewTagDTO::getTagName).collect(Collectors.joining(","));
+        // review.ai_tags 是 VARCHAR(200)，标签多时截断，避免写库失败
+        if (tagsCsv.length() > 200) {
+            tagsCsv = tagsCsv.substring(0, 200);
+        }
 
         reviewService.saveAiAnalysis(reviewId, tagsCsv, sentiment, llmClient.modelVersion(), tags);
 
