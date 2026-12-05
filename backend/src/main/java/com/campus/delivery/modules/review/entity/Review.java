@@ -55,6 +55,21 @@ public class Review implements Serializable {
 
     private LocalDateTime aiAnalyzeTime;
 
+    /**
+     * AI 分析状态：0 待分析 / 1 成功 / 2 失败待重试 / 3 跳过（无文字内容或能力未启用）。
+     *
+     * <p>为什么要这个字段：之前分析失败只打一行日志，既不知道哪些评价没分析，
+     * 也无法做「失败重试」。有了状态，重试任务只捞 {@code ai_status = 2} 的记录，
+     * 管理端也能统计 AI 分析覆盖率。
+     */
+    private Integer aiStatus;
+
+    /** 失败原因（截断到 255，便于运维直接看） */
+    private String aiError;
+
+    /** 已重试次数（超过上限不再自动重试，避免反复烧 Token） */
+    private Integer aiRetryCount;
+
     private String merchantReply;
 
     private LocalDateTime replyTime;

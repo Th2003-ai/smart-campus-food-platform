@@ -18,6 +18,7 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -27,7 +28,6 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 
 /**
  * AI 能力接口（学生端）。主责：成员1（点餐/搜索/推荐/饮食分析）、成员3（智能客服）。
@@ -52,6 +52,15 @@ public class AiController {
     private final DietAnalysisService dietAnalysisService;
     private final ChatbotService chatbotService;
 
+    /**
+     * 流式 AI 专用线程池（SchedulingConfig 里定义）。
+     *
+     * <p>为什么不继续用 {@code CompletableFuture.runAsync}：它跑在公共 ForkJoinPool 上，
+     * 并行度只有 CPU 核数 - 1，而这几个任务里全是阻塞的 HTTP/SSE 长连接，
+     * 几个并发流就能把公共池占满，连累其他地方的并行流。
+     */
+    private final ThreadPoolTaskExecutor applicationTaskExecutor;
+
     @Operation(summary = "AI 自然语言点餐", description = "输入「20 块以内、不辣、有肉」这类描述，返回匹配菜品")
     @RateLimit(name = "ai:order", limit = 20, seconds = 300, message = "AI 点餐调用过于频繁")
     @PostMapping("/order")
@@ -61,12 +70,14 @@ public class AiController {
     }
 
     @Operation(summary = "语义搜索", description = "理解「想吃点暖和的」这类非标准关键词")
+    @RateLimit(name = "ai:search", limit = 30, seconds = 300, message = "AI 搜索调用过于频繁")
     @PostMapping("/search")
     public Result<AiOrderResponse> semanticSearch(@RequestBody @Valid AiChatRequest request) {
         return Result.ok(semanticSearchService.search(UserContext.getUserId(), request));
     }
 
     @Operation(summary = "个性化推荐", description = "scene 可选：HOME / AI_ORDER / SEARCH")
+    @RateLimit(name = "ai:recommend", limit = 60, seconds = 300, message = "推荐请求过于频繁")
     @GetMapping("/recommend")
     @RequiresRole("STUDENT")
     public Result<Map<String, Object>> recommend(@RequestParam(required = false) String scene,
@@ -75,6 +86,7 @@ public class AiController {
     }
 
     @Operation(summary = "饮食分析报告", description = "days：7 近 7 天 / 30 近 30 天")
+    @RateLimit(name = "ai:diet", limit = 20, seconds = 300, message = "饮食分析请求过于频繁")
     @GetMapping("/diet-report")
     @RequiresRole("STUDENT")
     public Result<Map<String, Object>> dietReport(@RequestParam(defaultValue = "7") Integer days) {
@@ -96,7 +108,9 @@ public class AiController {
         // UserContext 存在 ThreadLocal 里，异步线程读不到，必须先取出来
         String userId = UserContext.getUserId();
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
-        CompletableFuture.runAsync(() -> {
+        // 用业务线程池而不是公共 ForkJoinPool：里面是阻塞 HTTP 调用，
+        // 跑在 commonPool 上会把并行度占满，连累其他 CompletableFuture/并行流
+        applicationTaskExecutor.execute(() -> {
             try {
                 nlOrderService.streamOrder(userId, request, emitter);
             } catch (Exception e) {
@@ -114,7 +128,8 @@ public class AiController {
     public SseEmitter chatStream(@RequestBody @Valid AiChatRequest request) {
         String userId = UserContext.getUserId();
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
-        CompletableFuture.runAsync(() -> {
+        // 同上：SSE 里是阻塞调用，必须走业务线程池
+        applicationTaskExecutor.execute(() -> {
             try {
                 chatbotService.streamChat(userId, request, emitter);
             } catch (Exception e) {
@@ -126,10 +141,12 @@ public class AiController {
         return emitter;
     }
 
-    @Operation(summary = "清空客服会话上下文")
+    @Operation(summary = "清空客服会话上下文", description = "只能清空自己的会话（key 按 userId 隔离）")
     @PostMapping("/chat/clear")
     public Result<Void> clearChat(@RequestParam String sessionId) {
-        chatbotService.clearContext(sessionId);
+        // 传 userId：上下文 key 是 ai:chat:context:{userId}:{sessionId}，
+        // 只凭 sessionId 清不掉别人的会话，避免越权与刷别人上下文
+        chatbotService.clearContext(UserContext.getUserId(), sessionId);
         return Result.ok();
     }
 }

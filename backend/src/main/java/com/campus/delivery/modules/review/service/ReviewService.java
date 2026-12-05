@@ -14,9 +14,11 @@ import com.campus.delivery.modules.review.entity.ReviewImage;
 import com.campus.delivery.modules.review.mapper.ReviewImageMapper;
 import com.campus.delivery.modules.review.mapper.ReviewMapper;
 import com.campus.delivery.modules.review.mapper.ReviewTagMapper;
+import com.campus.delivery.modules.review.event.ReviewSubmittedEvent;
 import com.campus.delivery.modules.shop.service.ShopService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -55,6 +57,8 @@ public class ReviewService {
     private final ReviewImageMapper reviewImageMapper;
     private final OrderService orderService;
     private final ShopService shopService;
+    /** 评价提交后发事件，由 AI 模块在事务提交后异步分析（避免循环依赖） */
+    private final ApplicationEventPublisher eventPublisher;
 
     /** 提交评价：仅已完成的订单可评价，且一个订单只能评价一次 */
     @Transactional(rollbackFor = Exception.class)
@@ -82,16 +86,21 @@ public class ReviewService {
         review.setDeliveryScore(dto.getDeliveryScore());
         review.setContent(dto.getContent());
         review.setIsAnonymous(Boolean.TRUE.equals(dto.getAnonymous()) ? 1 : 0);
+        // AI 分析状态：有文字才值得分析；纯打分评价直接标记「跳过」，避免白白调用模型
+        boolean hasContent = StringUtils.hasText(dto.getContent());
+        review.setAiStatus(hasContent ? 0 : 3);
+        review.setAiRetryCount(0);
         reviewMapper.insert(review);
 
         // 评价图片落库（review_image）：真正的二进制文件走文件模块，这里只存 URL
         List<String> savedImages = saveImages(review.getId(), dto.getImages());
         review.setImages(savedImages);
 
-        // 标签提取与情感分析仍由 AI 模块异步处理（见 saveAiAnalysis）
-        //   reviewAnalysisService.analyzeAsync(review.getId());
-        log.info("评价提交成功: reviewId={}, orderId={}, images={}",
-                review.getId(), order.getId(), savedImages.size());
+        // 事务提交后由 ReviewAnalysisTrigger 异步做标签提取与情感分析
+        //   （此前这行被注释掉了，导致 review_tag 永远为空、商户端标签云没数据）
+        eventPublisher.publishEvent(new ReviewSubmittedEvent(review.getId(), order.getShopId()));
+        log.info("评价提交成功: reviewId={}, orderId={}, images={}, 待AI分析={}",
+                review.getId(), order.getId(), savedImages.size(), hasContent);
         return review;
     }
 
@@ -240,6 +249,8 @@ public class ReviewService {
         review.setSentiment(sentiment);
         review.setAiModelVersion(modelVersion);
         review.setAiAnalyzeTime(LocalDateTime.now());
+        review.setAiStatus(1);
+        review.setAiError(null);
         reviewMapper.updateById(review);
 
         if (tags != null) {
@@ -250,7 +261,56 @@ public class ReviewService {
         }
     }
 
-    private Review requireOwnReview(String reviewId) {
+    /**
+     * 标记 AI 分析失败（供 AI 模块调用）。
+     *
+     * <p>失败也要落状态：重试任务只捞 {@code ai_status = 2} 的记录，
+     * 而且 {@code ai_retry_count} 超过上限就不再自动重试，避免模型一直坏着还反复烧 Token。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void markAiFailed(String reviewId, String error) {
+        Review review = reviewMapper.selectById(reviewId);
+        if (review == null) {
+            return;
+        }
+        review.setAiStatus(2);
+        review.setAiError(abbreviate(error, 255));
+        review.setAiRetryCount((review.getAiRetryCount() == null ? 0 : review.getAiRetryCount()) + 1);
+        reviewMapper.updateById(review);
+    }
+
+    /** 标记「跳过分析」（无文字内容、AI 未启用、自动分析被关闭） */
+    @Transactional(rollbackFor = Exception.class)
+    public void markAiSkipped(String reviewId, String reason) {
+        Review review = reviewMapper.selectById(reviewId);
+        if (review == null) {
+            return;
+        }
+        review.setAiStatus(3);
+        review.setAiError(abbreviate(reason, 255));
+        reviewMapper.updateById(review);
+    }
+
+    /** 重新送入分析队列（商户手动点「重新分析」前调用，把状态重置为待分析） */
+    @Transactional(rollbackFor = Exception.class)
+    public void resetAiStatus(String reviewId) {
+        Review review = reviewMapper.selectById(reviewId);
+        if (review == null) {
+            return;
+        }
+        review.setAiStatus(0);
+        review.setAiError(null);
+        review.setAiRetryCount(0);
+        reviewMapper.updateById(review);
+    }
+
+    /**
+     * 校验评价是否属于当前商户（公开方法，供 AI 模块手动分析接口复用）。
+     *
+     * <p>之前 {@code MerchantAiController} 直接按 reviewId 分析，没有校验归属，
+     * 商户拿到别家评价 ID 就能触发分析并回写标签 —— 典型的越权写入。
+     */
+    public Review requireOwnReview(String reviewId) {
         Review review = reviewMapper.selectById(reviewId);
         if (review == null) {
             throw new BusinessException(CODE_REVIEW_NOT_FOUND, "评价不存在");
@@ -259,5 +319,13 @@ public class ReviewService {
             throw new BusinessException(50006, "无权回复其他店铺的评价");
         }
         return review;
+    }
+
+    /** 截断长文本（ai_error 列 255，超长会直接抛 SQL 异常） */
+    private String abbreviate(String text, int max) {
+        if (text == null) {
+            return null;
+        }
+        return text.length() <= max ? text : text.substring(0, max) + "...";
     }
 }
