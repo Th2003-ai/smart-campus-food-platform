@@ -33,6 +33,16 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
+        <!--
+          HTTP 连接池：大模型调用需要复用 TCP 连接。
+          Spring 默认的 SimpleClientHttpRequestFactory 每个请求新建连接，
+          流式并发时连接/FD 压力大；换 httpclient5 后由连接池统一管理。
+          版本由 Spring Boot 3.2.5 的 BOM 管理，不额外指定。
+        -->
+        <dependency>
+            <groupId>org.apache.httpcomponents.client5</groupId>
+            <artifactId>httpclient5</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>

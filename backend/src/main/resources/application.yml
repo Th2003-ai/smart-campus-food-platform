@@ -91,6 +91,7 @@ campus:
     header: Authorization
     prefix: "Bearer "
   # 大模型：API Key 只存服务端，禁止下发前端
+  # 运行时优先读数据库 ai_config 表（管理端「AI 配置」可热更新），表里没有才回落到这里
   ai:
     enabled: ${LLM_ENABLED:true}
     provider: ${LLM_PROVIDER:openai-compatible}
@@ -99,9 +100,26 @@ campus:
     model: ${LLM_MODEL:your-model-name}
     temperature: ${LLM_TEMPERATURE:0.7}
     max-tokens: ${LLM_MAX_TOKENS:2048}
-    timeout-ms: ${LLM_TIMEOUT_MS:15000}
-    # 多轮对话上下文保留轮数（滑动窗口）
+    # 非流式读超时：整段生成（AI 点餐/经营报告）实测 20 秒上下，15 秒会误判超时
+    timeout-ms: ${LLM_TIMEOUT_MS:45000}
+    # 建连超时：连不上要快速失败，不能占着请求线程等
+    connect-timeout-ms: ${LLM_CONNECT_TIMEOUT_MS:3000}
+    # 流式场景「两次增量之间」的最大间隔（模型思考时可能十几秒不出字）
+    stream-read-timeout-ms: ${LLM_STREAM_READ_TIMEOUT_MS:60000}
+    # 失败重试次数（仅 5xx / 超时）；以及同时在途请求上限
+    retry-times: ${LLM_RETRY_TIMES:1}
+    max-concurrent: ${LLM_MAX_CONCURRENT:8}
+    # 结构化输出：请求 response_format=json_object；上游不支持时自动去掉并记忆 10 分钟
+    json-mode: ${LLM_JSON_MODE:true}
+    # AI 调用观测：是否写 ai_call_log（含 token 与耗时）
+    call-log-enabled: ${LLM_CALL_LOG:true}
+    # 熔断：连续失败 N 次后暂停调用 M 秒，期间直接走降级
+    circuit-failure-threshold: ${LLM_CIRCUIT_THRESHOLD:5}
+    circuit-open-seconds: ${LLM_CIRCUIT_OPEN_SECONDS:30}
+    # 多轮对话上下文保留轮数（滑动窗口）；sys_config 的 ai.chat.context.rounds 优先
     context-rounds: ${LLM_CONTEXT_ROUNDS:6}
+    # 外部提示词目录（可选）：同名 .md 覆盖 classpath 模板，配合管理端「重载提示词」生效
+    prompt-path: ${LLM_PROMPT_PATH:}
   # 文件存储：local 本地目录 / oss 对象存储
   file:
     storage: ${FILE_STORAGE:local}
@@ -119,6 +137,39 @@ campus:
   # WebMvcConfig 用的是 allowedOriginPatterns，支持 * 通配。
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:*}
+
+  # -------------------------------------------------------------------
+  # 定时任务（2026-12 新增）
+  # 所有项都有代码内默认值；单个任务的开关在管理端「任务中心」里切换，
+  # 落库为 sys_config 的 task.<任务名>.enabled（1/0），30 秒内生效。
+  # -------------------------------------------------------------------
+  task:
+    # 全局总闸：false 时所有定时任务都不执行（应急止血用）
+    enabled: ${CAMPUS_TASK_ENABLED:true}
+    # task_run_log 保留天数（由「观测数据保留清理」任务执行）
+    log-retain-days: ${CAMPUS_TASK_LOG_RETAIN_DAYS:7}
+    # 观测数据清理的 cron（默认每天 03:30）
+    retention-cron: ${CAMPUS_TASK_RETENTION_CRON:0 30 3 * * ?}
+
+  # 管理端看板：核心指标缓存秒数与预热任务开关（避免每次开页面都跑全表聚合）
+  dashboard:
+    cache-seconds: ${CAMPUS_DASHBOARD_CACHE_SECONDS:60}
+    warmup-enabled: ${CAMPUS_DASHBOARD_WARMUP:true}
+
+  # 购物车僵尸数据清理：超过 N 天未变动即删除
+  cart:
+    expire-days: ${CAMPUS_CART_EXPIRE_DAYS:30}
+
+  # 订单相关补充
+  order:
+    # 超时未接单扫描间隔与对账间隔（毫秒）
+    timeout-scan-ms: ${CAMPUS_ORDER_TIMEOUT_SCAN_MS:30000}
+    timeout-reconcile-ms: ${CAMPUS_ORDER_TIMEOUT_RECONCILE_MS:600000}
+    # 兜底对账开关：按数据库状态补扫漏出队列的超时订单
+    reconcile-enabled: ${CAMPUS_ORDER_RECONCILE:true}
+    # 「配送中」超过 N 小时未变更，自动完结
+    auto-finish-hours: ${CAMPUS_ORDER_AUTO_FINISH_HOURS:2}
+    auto-finish-scan-ms: ${CAMPUS_ORDER_AUTO_FINISH_SCAN_MS:1800000}
 
 # ---------------------------------------------------------------------
 # 敏感值加密（Jasypt）
