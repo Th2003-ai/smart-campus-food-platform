@@ -296,6 +296,18 @@ const routes: RouteRecordRaw[] = [
         name: 'AdminMonitor',
         component: () => import('@/views/admin/Monitor.vue'),
         meta: { title: '运维看板' }
+      },
+      {
+        path: 'tasks',
+        name: 'AdminTasks',
+        component: () => import('@/views/admin/TaskCenter.vue'),
+        meta: { title: '任务中心' }
+      },
+      {
+        path: 'ai-config',
+        name: 'AdminAiConfig',
+        component: () => import('@/views/admin/AiConfig.vue'),
+        meta: { title: 'AI 配置' }
       }
     ]
   },

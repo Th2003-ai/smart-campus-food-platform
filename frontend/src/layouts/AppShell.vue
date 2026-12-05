@@ -251,6 +251,8 @@ const NAV: Record<string, NavItem[]> = {
     { label: '个人中心', path: '/rider/profile', icon: '👤' }
   ],
   ADMIN: [
+    { label: '任务中心', path: '/admin/tasks', icon: '⏱️' },
+    { label: 'AI 配置', path: '/admin/ai-config', icon: '🤖' },
     { label: '数据看板', path: '/admin/dashboard', icon: '📊' },
     { label: '商户审核', path: '/admin/merchants', icon: '🏪' },
     { label: '骑手审核', path: '/admin/riders', icon: '🛵' },
