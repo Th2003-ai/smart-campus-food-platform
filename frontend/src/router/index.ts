@@ -58,6 +58,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '语音点餐' }
       },
       {
+        path: 'dish-recognize',
+        name: 'StudentDishRecognize',
+        component: () => import('@/views/student/DishRecognize.vue'),
+        meta: { title: '拍照识菜' }
+      },
+      {
         path: 'shop/:shopId',
         name: 'StudentShop',
         component: () => import('@/views/student/Shop.vue'),

@@ -225,6 +225,7 @@ const NAV: Record<string, NavItem[]> = {
   STUDENT: [
     { label: '首页', path: '/student/home', icon: '🏠' },
     { label: 'AI 点餐', path: '/student/ai-order', icon: '✨' },
+    { label: '拍照识菜', path: '/student/dish-recognize', icon: '📷' },
     { label: '语音点餐', path: '/student/voice', icon: '🎙️' },
     { label: '搜索', path: '/student/search', icon: '🔍' },
     { label: '我的订单', path: '/student/orders', icon: '📋' },

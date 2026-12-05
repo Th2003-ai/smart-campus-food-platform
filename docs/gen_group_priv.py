@@ -9,7 +9,9 @@
 import re
 import pathlib
 
-ROOT = pathlib.Path(r"D:\SE\campus-ai-delivery\backend\src\main\java\com\campus\delivery")
+# 路径从脚本位置推导（docs/ 的上一级就是项目根），换目录/换机器都不会失效
+PROJECT = pathlib.Path(__file__).resolve().parent.parent
+ROOT = PROJECT / "backend" / "src" / "main" / "java" / "com" / "campus" / "delivery"
 GROUPS = ["STUDENT", "MERCHANT", "RIDER", "ADMIN"]
 
 ANN = re.compile(r"@(\w+)(\(([^)]*)\))?")
@@ -132,7 +134,7 @@ def main():
     out.append(",\n".join(f"  ('G{g}', '{m}', '{me}')" for g, m, me in grants) + ";")
     out.append("")
 
-    dst = pathlib.Path(r"D:\SE\campus-ai-delivery\database\group_priv_seed.sql")
+    dst = PROJECT / "database" / "group_priv_seed.sql"
     dst.write_text("\n".join(out), encoding="utf-8")
     print(f"endpoints={len(uniq)} grants={len(grants)} -> {dst}")
     for r in uniq[:5]:

@@ -235,6 +235,10 @@ public class AuthService {
             createRiderProfile(user.getId(), request);
         }
 
+        // 用户组权限是「默认拒绝」：必须把新账号挂到角色对应的组里，
+        // 否则注册完能登录、但每个接口都 403。老账号的漏配由 privKeysOf 的兜底兼容。
+        groupPermissionService.ensureRoleGroup(user.getId(), roleCode);
+
         log.info("注册成功: role={}, username={}, userId={}", roleCode, username, user.getId());
     }
 

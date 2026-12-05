@@ -25,6 +25,8 @@
         <jjwt.version>0.12.5</jjwt.version>
         <knife4j.version>4.5.0</knife4j.version>
         <easyexcel.version>3.3.4</easyexcel.version>
+        <onnxruntime.version>1.19.2</onnxruntime.version>
+        <metadata-extractor.version>2.19.0</metadata-extractor.version>
         <flink.version>1.20.0</flink.version>
         <flink-kafka.version>3.3.0-1.20</flink-kafka.version>
     </properties>
@@ -149,6 +151,18 @@
             <groupId>com.alibaba</groupId>
             <artifactId>easyexcel</artifactId>
             <version>${easyexcel.version}</version>
+        </dependency>
+
+        <!-- 菜品图像识别：ONNX Runtime 推理 + EXIF 方向解析（纯 Java，无需 GPU） -->
+        <dependency>
+            <groupId>com.microsoft.onnxruntime</groupId>
+            <artifactId>onnxruntime</artifactId>
+            <version>${onnxruntime.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>com.drewnoakes</groupId>
+            <artifactId>metadata-extractor</artifactId>
+            <version>${metadata-extractor.version}</version>
         </dependency>
 
         <!-- 配置项加密：数据库口令等以 ENC(密文) 形式存放，密钥由环境变量注入

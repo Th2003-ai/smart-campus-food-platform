@@ -484,12 +484,13 @@ async function parallelDownload(item: FileItem) {
 }
 
 function saveBlob(parts: Uint8Array[], fileName: string) {
-  const blob = new Blob(parts as BlobPart[])
+  // 不直接写 BlobPart（部分编辑器 TS 服务识别不到该 DOM 类型），转成 ArrayBuffer[]
+  const blob = new Blob(parts as unknown as ArrayBuffer[])
   triggerDownload(blob, fileName)
 }
 
 function saveBlobBuffers(buffers: ArrayBuffer[], fileName: string) {
-  const blob = new Blob(buffers as BlobPart[])
+  const blob = new Blob(buffers)
   triggerDownload(blob, fileName)
 }
 

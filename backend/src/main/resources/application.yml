@@ -90,6 +90,11 @@ campus:
     expire-minutes: ${JWT_EXPIRE_MINUTES:720}
     header: Authorization
     prefix: "Bearer "
+  # 用户组权限缓存策略
+  permission:
+    # 启动时清空 Redis 里的权限缓存：直接改库（改权限行/补组）后重启即可生效，
+    # 不会被 30 分钟的旧缓存挡住。生产环境可置 false 减少重启抖动。
+    clear-cache-on-startup: ${PERM_CLEAR_CACHE_ON_STARTUP:true}
   # 大模型：API Key 只存服务端，禁止下发前端
   ai:
     enabled: ${LLM_ENABLED:true}
@@ -102,6 +107,19 @@ campus:
     timeout-ms: ${LLM_TIMEOUT_MS:15000}
     # 多轮对话上下文保留轮数（滑动窗口）
     context-rounds: ${LLM_CONTEXT_ROUNDS:6}
+    # 菜品图像识别（ChineseFoodNet 208 类 ResNet50，ONNX 本地推理）
+    # 模型 91MB 不入库：放到 backend/models/dish.onnx，或用 DISH_MODEL_PATH 指定
+    vision:
+      enabled: ${DISH_VISION_ENABLED:true}
+      model-path: ${DISH_MODEL_PATH:./models/dish.onnx}
+      labels-location: classpath:ai/labels_zh.txt
+      input-size: 288          # 与 ONNX 实际输入一致，启动时会自动校验
+      resize-short-side: 0     # 0 = 按 input-size*256/224 推导（=329，与训练一致）
+      top-k: 5
+      tta-flip: true           # 水平翻转 TTA：top1 79.92% -> 80.22%，耗时翻倍
+      low-confidence-threshold: 0.35
+      threads: 0               # 0 = CPU 核数一半
+      model-version: chinesefoodnet-resnet50-288-v1
   # 文件存储：local 本地目录 / oss 对象存储
   file:
     storage: ${FILE_STORAGE:local}

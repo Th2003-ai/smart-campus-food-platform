@@ -174,7 +174,8 @@ public class AuthInterceptor implements HandlerInterceptor {
         String method = handlerMethod.getMethod().getName();
         // 查该用户“所有组的权限并集”里有没有这个 模块.方法；没有就 403（默认拒绝）
         if (!groupPermissionService.hasPriv(loginUser.getUserId(), loginUser.getRole(), module, method)) {
-            log.warn("用户组权限不足: uri={}, role={}, need={}.{}",
+            log.warn("用户组权限不足: uri={}, role={}, need={}.{}"
+                            + "（若刚改过用户组/权限，请清理 Redis 的 auth:gpriv:* 或重启后端）",
                     request.getRequestURI(), loginUser.getRole(), module, method);
             throw new BusinessException(ResultCode.FORBIDDEN); // 403：组里没勾这个接口
         }

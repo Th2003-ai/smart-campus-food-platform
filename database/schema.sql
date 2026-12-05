@@ -272,6 +272,7 @@ CREATE TABLE dish (
     description    VARCHAR(500)         DEFAULT NULL COMMENT '菜品描述（AI 语义匹配的依据）',
     tags           VARCHAR(200)         DEFAULT NULL COMMENT '菜品标签，逗号分隔，如"清淡,低脂,不辣"',
     ingredients    VARCHAR(255)         DEFAULT NULL COMMENT '主要食材，逗号分隔（过敏原过滤依据）',
+    cfn_class      VARCHAR(3)           DEFAULT NULL COMMENT 'ChineseFoodNet 208 类编号（拍照识菜联动用）；NULL=不在识别范围',
     stock          INT         NOT NULL DEFAULT 0 COMMENT '库存数量（>=0，不可为负）',
     status         TINYINT     NOT NULL DEFAULT 1 COMMENT '上下架状态：0下架 1上架',
     monthly_sales  INT         NOT NULL DEFAULT 0 COMMENT '月销量（近30天）',
@@ -282,7 +283,8 @@ CREATE TABLE dish (
     PRIMARY KEY (id),
     KEY idx_shop_id (shop_id),
     KEY idx_category_id (category_id),
-    KEY idx_status (status)
+    KEY idx_status (status),
+    KEY idx_cfn_class (cfn_class)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='菜品表';
 
 -- 菜品规格表（大小份、辣度等）

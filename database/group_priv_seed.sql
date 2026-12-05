@@ -272,3 +272,10 @@ INSERT IGNORE INTO sys_group_priv (group_id, module, method) VALUES
   ('GSTUDENT', 'user', 'addressList'),
   ('GSTUDENT', 'user', 'saveAddress'),
   ('GSTUDENT', 'user', 'deleteAddress');
+
+-- 菜品图像识别：上传单菜品图片识别（拍照识菜），四个内置组都可用
+INSERT IGNORE INTO sys_group_priv (group_id, module, method) VALUES
+  ('GSTUDENT', 'dishvision', 'recognize'),
+  ('GMERCHANT', 'dishvision', 'recognize'),
+  ('GRIDER', 'dishvision', 'recognize'),
+  ('GADMIN', 'dishvision', 'recognize');

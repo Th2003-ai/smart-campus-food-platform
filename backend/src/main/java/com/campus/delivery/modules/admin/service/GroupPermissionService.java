@@ -13,6 +13,9 @@ import com.campus.delivery.modules.user.entity.SysUser;
 import com.campus.delivery.modules.user.mapper.SysUserMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -53,6 +56,16 @@ public class GroupPermissionService {
     private static final String CACHE_KEY = "auth:gpriv:";        // Redis 缓存 key 前缀，完整 key = auth:gpriv:{userId}
     private static final Duration CACHE_TTL = Duration.ofMinutes(30); // 缓存有效期 30 分钟
     private static final String ADMIN_ROLE = "ADMIN";
+
+    /**
+     * 启动时是否清空权限缓存。
+     *
+     * <p>存在的必要性：直接改数据库（改组、改权限行、给账号补组）不会通知应用，
+     * 而权限结果在 Redis 里缓存 30 分钟，会出现「库改了、也重启了，但用户还是 403」。
+     * 启动时清一次，让「改库 → 重启」立刻生效。生产可置 false 避免重启抖动。
+     */
+    @Value("${campus.permission.clear-cache-on-startup:true}")
+    private boolean clearCacheOnStartup;
 
     // 下面 4 个 Mapper 分别操作三张权限表 + 用户表；redisTemplate 负责读写缓存
     private final SysGroupMapper groupMapper;                     // sys_group 用户组表
@@ -133,6 +146,11 @@ public class GroupPermissionService {
         }
         // 第二步：缓存没命中，查用户所在组，再查这些组的全部权限
         List<String> groupIds = groupIdsOf(userId);
+        // 兜底：账号没挂任何组时（历史数据 / 注册漏配），按 sys_user.role 找同名内置组。
+        // 没有这个兜底，这类账号会「登录成功但每个接口都 403」——因为权限是默认拒绝的。
+        if (groupIds.isEmpty()) {
+            groupIds = roleGroupIdsOf(userId);
+        }
         Set<String> keys = new LinkedHashSet<>();
         if (!groupIds.isEmpty()) {
             // 多组权限一次性查出，每条拼成 模块.方法；Set 自动去重 = 多组取并集
@@ -157,6 +175,58 @@ public class GroupPermissionService {
         return privKeysOf(userId).contains(module + "." + method);
     }
 
+    /**
+     * 兜底：按 {@code sys_user.role} 找到同名的内置组（{@code sys_group.code} 与角色码一致）。
+     *
+     * <p>用于账号漏配 {@code sys_group_user} 的场景（历史数据、注册流程漏写），
+     * 让这类账号仍能拿到角色组权限，而不是登录成功后处处 403。
+     */
+    private List<String> roleGroupIdsOf(String userId) {
+        SysUser user = sysUserMapper.selectById(userId);
+        if (user == null || !StringUtils.hasText(user.getRole())) {
+            return List.of();
+        }
+        List<SysGroup> groups = groupMapper.selectList(Wrappers.<SysGroup>lambdaQuery()
+                .eq(SysGroup::getCode, user.getRole()));
+        if (groups.isEmpty()) {
+            log.debug("用户未分组，且角色没有同名用户组: userId={}, role={}", userId, user.getRole());
+            return List.of();
+        }
+        List<String> ids = new ArrayList<>();
+        groups.forEach(g -> ids.add(g.getId()));
+        return ids;
+    }
+
+    /**
+     * 把用户挂到与其角色同名的内置组上。幂等：已在该组则直接返回。
+     *
+     * <p>注册、开通角色时调用，保证新账号天然带角色权限，不依赖人工在管理端补配。
+     */
+    public void ensureRoleGroup(String userId, String roleCode) {
+        if (!StringUtils.hasText(userId) || !StringUtils.hasText(roleCode)) {
+            return;
+        }
+        List<SysGroup> groups = groupMapper.selectList(Wrappers.<SysGroup>lambdaQuery()
+                .eq(SysGroup::getCode, roleCode));
+        if (groups.isEmpty()) {
+            log.warn("角色没有同名用户组，跳过自动入组: role={}, userId={}", roleCode, userId);
+            return;
+        }
+        SysGroup group = groups.get(0);
+        Long exists = groupUserMapper.selectCount(Wrappers.<SysGroupUser>lambdaQuery()
+                .eq(SysGroupUser::getGroupId, group.getId())
+                .eq(SysGroupUser::getUserId, userId));
+        if (exists != null && exists > 0) {
+            return;
+        }
+        SysGroupUser row = new SysGroupUser();
+        row.setGroupId(group.getId());
+        row.setUserId(userId);
+        groupUserMapper.insert(row);
+        evictUser(userId);
+        log.info("已把用户挂到角色组: userId={}, role={}, group={}", userId, roleCode, group.getId());
+    }
+
     // 主动清掉某个用户的缓存——这是“改权限立刻生效”的关键：缓存一删，下次请求就重新查库
     public void evictUser(String userId) {
         if (StringUtils.hasText(userId)) {
@@ -165,6 +235,29 @@ public class GroupPermissionService {
             } catch (Exception e) {
                 log.warn("evict group privilege cache failed: userId={}, err={}", userId, e.getMessage());
             }
+        }
+    }
+
+    /**
+     * 启动后清空全量权限缓存。
+     *
+     * <p>解决「直接改库 + 重启后仍被 30 分钟旧缓存挡住」的问题：重启即生效。
+     * 缓存只是性能优化，清掉后下一个请求会重新查库，代价可以忽略。
+     */
+    @EventListener(ApplicationReadyEvent.class)
+    public void clearAllPrivCacheOnStartup() {
+        if (!clearCacheOnStartup) {
+            return;
+        }
+        try {
+            Set<String> keys = redisTemplate.keys(CACHE_KEY + "*");
+            if (keys != null && !keys.isEmpty()) {
+                redisTemplate.delete(keys);
+                log.info("启动时已清理用户组权限缓存 {} 条（campus.permission.clear-cache-on-startup=true）", keys.size());
+            }
+        } catch (Exception e) {
+            // Redis 不可用不影响启动：权限会退化为直接查库
+            log.warn("启动清理权限缓存失败（不影响运行）: {}", e.getMessage());
         }
     }
 
