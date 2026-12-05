@@ -362,8 +362,37 @@ public class OrderService {
         order = orderStateMachine.transit(order, OrderStatus.CANCELED, "SYSTEM", "SYSTEM", reason);
         restoreStock(orderId);
         paymentService.refund(order, reason);
+        // 无论这条订单是从延时队列还是从「兜底对账」捞出来的，取消后都要清出队列 + 清重试计数
+        orderTimeoutQueue.remove(orderId);
         notifyOrderStatus(order, before);
         log.warn("系统自动取消超时订单: orderId={}, reason={}", orderId, reason);
+        return true;
+    }
+
+    /**
+     * 系统自动完结「配送中」超时订单（供 {@code DeliveryAutoFinishTask} 调用）。
+     *
+     * <p>补的是一个真实漏洞：{@code DELIVERING → FINISHED} 只能由骑手点「送达」触发，
+     * 骑手漏点、手机没电、离职等情况会让订单永久停在「配送中」——
+     * 学生无法确认收货，评价更是无从谈起（评价要求订单已完成）。
+     * 这里按「最后一次状态变更超过 N 小时」兜底完结，仍走状态机 + 通知，
+     * 与骑手正常送达的路径完全一致。
+     *
+     * @return true 表示本次确实完结了订单
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public boolean systemFinishIfDelivering(String orderId, String reason) {
+        Order order = orderMapper.selectById(orderId);
+        if (order == null) {
+            return false;
+        }
+        OrderStatus before = OrderStatus.of(order.getOrderStatus());
+        if (before != OrderStatus.DELIVERING) {
+            return false;
+        }
+        order = orderStateMachine.transit(order, OrderStatus.FINISHED, "SYSTEM", "SYSTEM", reason);
+        notifyOrderStatus(order, before);
+        log.warn("订单配送超时自动完结: orderId={}, reason={}", orderId, reason);
         return true;
     }
 

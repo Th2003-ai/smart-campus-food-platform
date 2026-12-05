@@ -1,15 +1,16 @@
 package com.campus.delivery.modules.order.service;
 
+import com.campus.delivery.common.config.SysConfigService;
 import com.campus.delivery.common.constant.RedisKeys;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 订单超时未接单延时队列（Redis ZSet）。
@@ -25,8 +26,13 @@ import java.util.Set;
  * <p>成员设计：member = orderId，score = 到期时间（epoch 毫秒）。
  * 下单入队、接单/拒单/取消出队。
  *
- * <p>超时分钟数来自 {@code sys_config.order.auto.cancel.minutes}（带 60 秒本地缓存，
- * 避免每分钟扫描都读库）；配成 0 或负数表示关闭该功能。
+ * <p>超时分钟数来自 {@code sys_config.order.auto.cancel.minutes}（{@link SysConfigService}
+ * 自带 30 秒本地缓存）；配成 0 或负数表示关闭该功能。
+ *
+ * <p><b>失败重试（2026-12 补充）</b>：取消订单失败时用 {@link #requeue(String)} 把订单
+ * 放回队列（30 秒后重试），并用 {@code order:timeout:try:{orderId}} 计数；
+ * 超过 {@value #MAX_REQUEUE} 次进死信 {@code order:timeout:dead}，
+ * 由数据库对账任务兜底 —— 之前这里没有任何补偿，一次异常就会让订单永久卡在「待接单」。
  *
  * <p>这里刻意用 {@link StringRedisTemplate} 而不是全局的 {@code RedisTemplate<String,Object>}：
  * 后者的 value 序列化器是 {@code GenericJackson2JsonRedisSerializer}，
@@ -38,45 +44,34 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class OrderTimeoutQueue {
 
+    /** 默认 15 分钟未接单自动取消 */
     private static final int DEFAULT_MINUTES = 15;
-    private static final long CONFIG_CACHE_MS = 60_000L;
-    private static final int CLAIM_BATCH = 50;
+
+    /** 单次最多取多少条到期订单 */
+    public static final int CLAIM_BATCH = 50;
+
+    /** 取消失败后最多回队重试几次，超过进死信 */
+    private static final int MAX_REQUEUE = 5;
+
+    /** 重试间隔：30 秒后再试一次，给数据库/事务一点恢复时间 */
+    private static final long RETRY_DELAY_MS = 30_000L;
+
+    /** 重试计数保留 1 小时，足够覆盖所有重试轮次，也不会在 Redis 里永久堆积 */
+    private static final long ATTEMPT_TTL_HOURS = 1L;
 
     private final StringRedisTemplate redisTemplate;
-    private final JdbcTemplate jdbcTemplate;
-
-    private volatile Integer cachedMinutes;
-    private volatile long cachedAt;
+    private final SysConfigService sysConfigService;
 
     /** 读取「超时未接单自动取消」的分钟数；0 或负数表示功能关闭 */
     public int autoCancelMinutes() {
-        long now = System.currentTimeMillis();
-        Integer cached = cachedMinutes;
-        if (cached != null && now - cachedAt < CONFIG_CACHE_MS) {
-            return cached;
-        }
-        int minutes = DEFAULT_MINUTES;
-        try {
-            Integer value = jdbcTemplate.query(
-                    "SELECT config_value FROM sys_config WHERE config_key = 'order.auto.cancel.minutes'",
-                    rs -> rs.next() ? Integer.valueOf(rs.getString(1).trim()) : null);
-            if (value != null) {
-                minutes = value;
-            }
-        } catch (Exception e) {
-            // 配置读不到不影响下单，退回默认值
-            log.warn("读取 order.auto.cancel.minutes 失败，使用默认 {} 分钟: {}", DEFAULT_MINUTES, e.getMessage());
-        }
-        cachedMinutes = minutes;
-        cachedAt = now;
-        return minutes;
+        return sysConfigService.getInt("order.auto.cancel.minutes", DEFAULT_MINUTES);
     }
 
     /**
      * 下单后把订单放入延时队列。
      *
      * <p>Redis 异常只记日志不抛错：下单是主流程，不能因为队列不可用而失败；
-     * 最坏情况是这一单不会被自动取消，商户仍可手工拒单。
+     * 最坏情况是这一单不会被自动取消，但「兜底对账」任务会按数据库状态补上。
      */
     public void enqueue(String orderId) {
         int minutes = autoCancelMinutes();
@@ -92,12 +87,45 @@ public class OrderTimeoutQueue {
         }
     }
 
-    /** 商户接单 / 拒单 / 学生取消后出队 */
+    /** 商户接单 / 拒单 / 学生取消 / 自动取消成功后出队，并清掉重试计数 */
     public void remove(String orderId) {
         try {
             redisTemplate.opsForZSet().remove(RedisKeys.ORDER_TIMEOUT_QUEUE, orderId);
         } catch (Exception e) {
             log.warn("订单出超时队列失败: orderId={}, err={}", orderId, e.getMessage());
+        }
+        clearAttempt(orderId);
+    }
+
+    /** 处理完成（无论是否真的取消），清掉重试计数，避免影响同一订单未来的重试判断 */
+    public void markProcessed(String orderId) {
+        clearAttempt(orderId);
+    }
+
+    /**
+     * 取消失败后回队重试。
+     *
+     * @return true 已回队；false 已超过重试上限，转入死信（交给对账任务兜底）
+     */
+    public boolean requeue(String orderId) {
+        long attempts = incrementAttempt(orderId);
+        if (attempts > MAX_REQUEUE) {
+            try {
+                redisTemplate.opsForZSet().add(RedisKeys.ORDER_TIMEOUT_DEAD, orderId, System.currentTimeMillis());
+            } catch (Exception e) {
+                log.warn("写入超时死信失败: orderId={}, err={}", orderId, e.getMessage());
+            }
+            log.error("订单超时取消失败已超过 {} 次，转入死信等待对账兜底: orderId={}", MAX_REQUEUE, orderId);
+            return false;
+        }
+        try {
+            redisTemplate.opsForZSet().add(RedisKeys.ORDER_TIMEOUT_QUEUE, orderId,
+                    System.currentTimeMillis() + RETRY_DELAY_MS);
+            log.warn("订单重新入超时队列（第 {} 次重试）: orderId={}", attempts, orderId);
+            return true;
+        } catch (Exception e) {
+            log.error("订单回队失败: orderId={}, err={}", orderId, e.getMessage());
+            return false;
         }
     }
 
@@ -108,11 +136,21 @@ public class OrderTimeoutQueue {
      * 避免多实例重复取消同一单。
      */
     public List<String> claimDue() {
+        return claimDue(CLAIM_BATCH);
+    }
+
+    /**
+     * 按指定批量取出到期订单。
+     *
+     * <p>扫描任务会循环调用本方法，直到取不满一批为止 —— 单批 50 条 + 每分钟一轮的旧逻辑，
+     * 在积压 300 单时要 6 分钟才能清完，最后一批的实际取消时间会被放大约 6 倍。
+     */
+    public List<String> claimDue(int limit) {
         List<String> claimed = new ArrayList<>();
         try {
             long now = System.currentTimeMillis();
             Set<String> due = redisTemplate.opsForZSet()
-                    .rangeByScore(RedisKeys.ORDER_TIMEOUT_QUEUE, 0, now, 0, CLAIM_BATCH);
+                    .rangeByScore(RedisKeys.ORDER_TIMEOUT_QUEUE, 0, now, 0, limit);
             if (due == null || due.isEmpty()) {
                 return claimed;
             }
@@ -128,13 +166,47 @@ public class OrderTimeoutQueue {
         return claimed;
     }
 
-    /** 队列积压量（运维观察用） */
+    /** 队列积压量（运维观察用）；Redis 不可用时返回 -1 */
     public long size() {
         try {
             Long size = redisTemplate.opsForZSet().zCard(RedisKeys.ORDER_TIMEOUT_QUEUE);
             return size == null ? 0 : size;
         } catch (Exception e) {
             return -1;
+        }
+    }
+
+    /** 死信积压量（连续失败、等待对账的订单数） */
+    public long deadSize() {
+        try {
+            Long size = redisTemplate.opsForZSet().zCard(RedisKeys.ORDER_TIMEOUT_DEAD);
+            return size == null ? 0 : size;
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    // ------------------------------------------------------------------
+
+    private long incrementAttempt(String orderId) {
+        String key = RedisKeys.ORDER_TIMEOUT_ATTEMPT + orderId;
+        try {
+            Long count = redisTemplate.opsForValue().increment(key);
+            redisTemplate.expire(key, ATTEMPT_TTL_HOURS, TimeUnit.HOURS);
+            return count == null ? 1L : count;
+        } catch (Exception e) {
+            // 计数失败时按 1 处理：宁可多试几次，也不要直接丢掉订单
+            log.warn("读取超时重试次数失败: orderId={}, err={}", orderId, e.getMessage());
+            return 1L;
+        }
+    }
+
+    private void clearAttempt(String orderId) {
+        try {
+            redisTemplate.delete(RedisKeys.ORDER_TIMEOUT_ATTEMPT + orderId);
+        } catch (Exception e) {
+            // 计数键有 1 小时 TTL，删不掉也会自动过期
+            log.debug("清理超时重试计数失败: orderId={}, err={}", orderId, e.getMessage());
         }
     }
 }

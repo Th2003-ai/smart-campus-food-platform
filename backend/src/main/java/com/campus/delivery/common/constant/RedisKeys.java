@@ -117,4 +117,49 @@ public final class RedisKeys {
      * 重复提交时据此判断：返回原订单，或提示"请勿重复提交"。
      */
     public static final String IDEMPOTENT_ORDER = "idempotent:order:";
+
+    // ------------------------------------------------------------------
+    // 定时任务相关
+    // ------------------------------------------------------------------
+
+    /**
+     * 定时任务分布式锁前缀：lock:task:{taskName}
+     *
+     * <p>多实例部署时同一个任务只允许一个实例真正执行；锁值存 token，
+     * 释放时用 Lua 校验 token 相同才删除，避免误删别人的锁。
+     */
+    public static final String LOCK_TASK = "lock:task:";
+
+    /**
+     * 订单超时任务重试计数：order:timeout:try:{orderId}
+     *
+     * <p>取消订单抛异常时把订单重新入队，这里记录已重试次数；
+     * 超过上限不再回队，交给「兜底对账」任务按数据库状态处理。
+     */
+    public static final String ORDER_TIMEOUT_ATTEMPT = "order:timeout:try:";
+
+    /**
+     * 订单超时死信队列（ZSet）：连续重试仍失败的订单。
+     *
+     * <p>只用于运维观察与告警，真正的兜底是数据库对账任务。
+     */
+    public static final String ORDER_TIMEOUT_DEAD = "order:timeout:dead";
+
+    // ------------------------------------------------------------------
+    // AI 相关
+    // ------------------------------------------------------------------
+
+    /**
+     * 知识库命中计数（Hash：kbId -> 次数）。
+     *
+     * <p>命中一次 HINCRBY 一次，由定时任务批量回写 {@code knowledge_base.hit_count}，
+     * 避免每次问答都 UPDATE 一行热门数据（写扩散）。
+     */
+    public static final String AI_KB_HIT = "ai:kb:hit";
+
+    /** AI 语义搜索结果缓存：ai:search:{hash(message|shopId|画像)}，短 TTL 防重复付费 */
+    public static final String AI_SEARCH_CACHE = "ai:search:";
+
+    /** 管理端看板总览缓存：cache:dashboard:overview（定时任务保持热数据，避免每次开页面全表聚合） */
+    public static final String DASHBOARD_OVERVIEW = "cache:dashboard:overview";
 }
