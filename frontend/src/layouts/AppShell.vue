@@ -260,6 +260,7 @@ const NAV: Record<string, NavItem[]> = {
     { label: '客服工作台', path: '/admin/support', icon: '💬' },
     { label: '系统配置', path: '/admin/config', icon: '⚙️' },
     { label: '用户组权限', path: '/admin/groups', icon: '👥' },
+    { label: '操作日志', path: '/admin/logs', icon: '📋' },
     { label: '运维看板', path: '/admin/monitor', icon: '📈' }
   ]
 }

@@ -292,6 +292,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '用户组权限' }
       },
       {
+        path: 'logs',
+        name: 'AdminLogs',
+        component: () => import('@/views/admin/AdminLogs.vue'),
+        meta: { title: '操作日志' }
+      },
+      {
         path: 'monitor',
         name: 'AdminMonitor',
         component: () => import('@/views/admin/Monitor.vue'),

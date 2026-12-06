@@ -38,6 +38,12 @@
             <artifactId>spring-boot-starter-validation</artifactId>
         </dependency>
 
+        <!-- AOP：操作日志切面统一记录写接口的调用人、参数、耗时与结果 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-aop</artifactId>
+        </dependency>
+
         <!-- WebSocket：订单状态推送、骑手订单大厅广播 -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
