@@ -346,7 +346,7 @@ onMounted(load)
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .item-thumb {
   width: 36px;

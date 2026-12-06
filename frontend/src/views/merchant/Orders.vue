@@ -397,7 +397,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-size: 13px;
+  font-size: 14px;
 }
 .item-thumb {
   width: 36px;
@@ -431,7 +431,7 @@ onUnmounted(() => {
 }
 .receiver {
   width: 300px;
-  font-size: 13px;
+  font-size: 14px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -439,7 +439,7 @@ onUnmounted(() => {
   padding-left: 16px;
 }
 .receiver-line {
-  line-height: 1.5;
+  line-height: 1.6;
 }
 .remark {
   color: #e6a23c;

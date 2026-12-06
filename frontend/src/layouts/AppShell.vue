@@ -369,8 +369,9 @@ onUnmounted(() => {
   gap: 8px;
   height: 60px;
   padding: 0 18px;
-  font-size: 17px;
+  font-size: 18px;
   font-weight: 700;
+  line-height: 1.2;
   cursor: pointer;
 }
 .brand-dot {
@@ -381,7 +382,7 @@ onUnmounted(() => {
 }
 .aside-portal {
   padding: 0 18px 10px;
-  color: #9aa0a6;
+  color: var(--text-muted);
   font-size: 12px;
 }
 .aside-nav {
@@ -400,6 +401,7 @@ onUnmounted(() => {
   border-radius: 10px;
   color: #41464d;
   font-size: 14px;
+  line-height: 1.5;
   transition: background 0.15s;
 }
 .aside-item:hover {
@@ -488,7 +490,7 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 .crumb-portal {
-  color: #9aa0a6;
+  color: var(--text-muted);
 }
 .crumb-sep {
   color: #d0d4da;
@@ -618,8 +620,8 @@ onUnmounted(() => {
     flex-direction: column;
     align-items: center;
     gap: 2px;
-    color: #8a8f99;
-    font-size: 11px;
+    color: var(--text-muted);
+    font-size: 12px;
   }
   .tab-item.active {
     color: var(--campus-primary, #2f6bff);

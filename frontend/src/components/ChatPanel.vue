@@ -430,8 +430,8 @@ onUnmounted(() => {
   display: none;
 }
 .read-state {
-  font-size: 11px;
-  color: #9aa0a6;
+  font-size: 12px;
+  color: var(--text-muted);
 }
 .recall {
   color: #9aa0a6;

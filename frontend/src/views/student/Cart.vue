@@ -410,7 +410,7 @@ async function onSubmit() {
   align-items: center;
   gap: 8px;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .price {
   color: #f56c6c;
@@ -436,8 +436,8 @@ async function onSubmit() {
   align-items: baseline;
 }
 .total {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 700;
   color: #f56c6c;
 }
 .checkout-right {
@@ -446,13 +446,13 @@ async function onSubmit() {
   gap: 12px;
 }
 .gap {
-  font-size: 12px;
+  font-size: 13px;
   color: #e6a23c;
 }
 .balance-hint {
   margin-left: 12px;
-  font-size: 12px;
-  color: #909399;
+  font-size: 13px;
+  color: var(--text-muted);
 }
 .balance-hint.short {
   color: #f56c6c;
