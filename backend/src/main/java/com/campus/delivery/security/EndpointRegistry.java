@@ -2,8 +2,12 @@ package com.campus.delivery.security;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
@@ -38,11 +42,15 @@ public class EndpointRegistry {
     public Map<String, Object> tree() {
         Map<String, Set<String>> byModule = new LinkedHashMap<>();
         Map<String, Set<String>> paths = new LinkedHashMap<>();
+        Map<String, String> moduleLabels = new LinkedHashMap<>();
+        Map<String, String> summaries = new LinkedHashMap<>();
         for (Map.Entry<RequestMappingInfo, HandlerMethod> e : handlerMapping.getHandlerMethods().entrySet()) {
             HandlerMethod hm = e.getValue();
             String module = moduleOf(hm);
             String method = hm.getMethod().getName();
             byModule.computeIfAbsent(module, k -> new TreeSet<>()).add(method);
+            moduleLabels.putIfAbsent(module, moduleLabel(hm));
+            summaries.putIfAbsent(module + "." + method, summaryOf(hm));
             String url = describe(e.getKey());
             if (url != null) {
                 paths.computeIfAbsent(module + "." + method, k -> new LinkedHashSet<>()).add(url);
@@ -58,12 +66,14 @@ public class EndpointRegistry {
                 Map<String, Object> item = new LinkedHashMap<>();
                 item.put("method", method);
                 item.put("key", module + "." + method);
+                item.put("summary", summaries.getOrDefault(module + "." + method, method));
                 item.put("paths", new ArrayList<>(paths.getOrDefault(module + "." + method, Set.of())));
                 methods.add(item);
             }
             total += methods.size();
             Map<String, Object> node = new LinkedHashMap<>();
             node.put("module", module);
+            node.put("label", moduleLabels.getOrDefault(module, module));
             node.put("methods", methods);
             out.add(node);
         }
@@ -71,6 +81,26 @@ public class EndpointRegistry {
         result.put("modules", out);
         result.put("total", total);
         return result;
+    }
+
+    /** 控制器上的 @Tag(name=...) 作为模块中文名，去掉 "01-" 这类排序前缀 */
+    private String moduleLabel(HandlerMethod hm) {
+        Tag tag = AnnotationUtils.findAnnotation(hm.getBeanType(), Tag.class);
+        String name = tag == null ? null : tag.name();
+        if (!StringUtils.hasText(name)) {
+            return moduleOf(hm);
+        }
+        return name.trim().replaceFirst("^\\d+\\s*[-_·.]?\\s*", "");
+    }
+
+    /** 方法上的 @Operation(summary=...) 作为接口中文说明，没有则退回方法名 */
+    private String summaryOf(HandlerMethod hm) {
+        Operation operation = hm.getMethod().getAnnotation(Operation.class);
+        if (operation == null) {
+            operation = AnnotationUtils.findAnnotation(hm.getMethod(), Operation.class);
+        }
+        String summary = operation == null ? null : operation.summary();
+        return StringUtils.hasText(summary) ? summary.trim() : hm.getMethod().getName();
     }
 
     /** module name used by both the registry and the interceptor */

@@ -51,11 +51,12 @@ public class DishVisionController {
     private final DishVisionProperties props;
 
     @Operation(summary = "单菜品图片识别",
-            description = "multipart/form-data，字段名 file；可选 topK（1~20，默认 5）。返回 top-K 候选与置信度")
+            description = "multipart/form-data，字段名 file；可选 topK（1~20，默认 5）、shopId（限定食堂，不传则全平台）")
     @PostMapping("/recognize")
     public Result<DishRecognitionResult> recognize(
             @RequestPart("file") MultipartFile file,
-            @RequestParam(required = false) Integer topK) {
+            @RequestParam(required = false) Integer topK,
+            @RequestParam(required = false) String shopId) {
 
         if (file == null || file.isEmpty()) {
             return Result.fail(ERR_NO_FILE, "请上传要识别的菜品图片");
@@ -76,7 +77,7 @@ public class DishVisionController {
             byte[] bytes = file.getBytes();
             int k = topK == null ? props.getTopK() : Math.min(Math.max(topK, 1), 20);
             DishRecognitionResult result = recognizer.recognize(bytes, k);
-            attachLinkage(result);
+            attachLinkage(result, shopId);
             log.debug("菜品识别完成：best={}({}) 联动={} 耗时={}ms",
                     result.getBest().getName(), result.getBest().getProbability(),
                     result.getLinkage() == null ? "-" : result.getLinkage().getMatched(),
@@ -96,9 +97,9 @@ public class DishVisionController {
      *
      * <p>菜品库异常不能影响识别结果本身，因此这里吞掉异常并降级为提示语。
      */
-    private void attachLinkage(DishRecognitionResult result) {
+    private void attachLinkage(DishRecognitionResult result, String shopId) {
         try {
-            result.setLinkage(dishMatchService.link(result.getBest(), result.getCandidates()));
+            result.setLinkage(dishMatchService.link(result.getBest(), result.getCandidates(), shopId));
         } catch (Exception e) {
             log.warn("识别结果联动菜品失败（已降级，不影响识别）: {}", e.getMessage());
             result.setLinkage(DishLinkageVO.builder()

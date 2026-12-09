@@ -55,6 +55,8 @@ export interface OrderVO {
 }
 
 export interface CreateOrderParams {
+  /** 要结算的店铺（购物车多店铺时必传） */
+  shopId?: string
   deliveryType?: number
   payType?: number
   receiver: string

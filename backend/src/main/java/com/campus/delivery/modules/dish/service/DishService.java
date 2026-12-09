@@ -56,6 +56,10 @@ public class DishService {
     /** 缓存策略运行期开关（答辩演示对比用） */
     private final CacheSwitch cacheSwitch;
 
+    /** ES 检索与同步（SPI，ES 关闭时自动回退 MySQL） */
+    private final com.campus.delivery.modules.search.service.EsSearchService esSearchService;
+    private final com.campus.delivery.modules.search.service.EsSyncService esSyncService;
+
     // ------------------------------------------------------------------
     // 浏览与检索
     // ------------------------------------------------------------------
@@ -236,12 +240,31 @@ public class DishService {
         }
     }
 
-    /** 关键词检索：AI 语义搜索的降级兜底 */
+    /** 关键词检索：优先全文索引，单字/无结果时回退 LIKE（AI 语义搜索的降级兜底） */
     public List<Dish> searchByKeyword(String keyword, String shopId, int limit) {
         if (!StringUtils.hasText(keyword)) {
             return List.of();
         }
-        return dishMapper.searchByKeyword(keyword.trim(), shopId, limit);
+        String kw = keyword.trim();
+        // 1) 优先 ES（老师要求的全文检索）
+        if (esSearchService.enabled()) {
+            List<Dish> esHits = esSearchService.searchDishes(kw, shopId, limit);
+            if (!esHits.isEmpty()) {
+                return esHits;
+            }
+        }
+        // 2) ES 关闭/无结果 → MySQL 全文索引
+        if (kw.length() >= 2) {
+            try {
+                List<Dish> hits = dishMapper.searchFulltext(kw, shopId, limit);
+                if (!hits.isEmpty()) {
+                    return hits;
+                }
+            } catch (Exception e) {
+                log.warn("全文检索失败，回退 LIKE: keyword={}, err={}", kw, e.getMessage());
+            }
+        }
+        return dishMapper.searchByKeyword(kw, shopId, limit);
     }
 
     /**
@@ -402,6 +425,7 @@ public class DishService {
             form.setStatus(form.getStatus() == null ? 1 : form.getStatus());
             form.setStock(form.getStock() == null ? 0 : form.getStock());
             dishMapper.insert(form);
+            esSyncService.indexDish(form.getId());
             return form;
         }
         Dish exists = requireOwnDish(form.getId(), shopId);
@@ -409,6 +433,7 @@ public class DishService {
         form.setMonthlySales(exists.getMonthlySales());
         dishMapper.updateById(form);
         evictCache(form.getId());
+        esSyncService.indexDish(form.getId());
         return form;
     }
 
@@ -421,6 +446,7 @@ public class DishService {
         evictCache(dishId);
         // 下架会改变榜单结果，同步失效热门榜单
         hotRankService.touchDishRank(dish);
+        esSyncService.indexDish(dishId);
     }
 
     /** 调整库存；库存为 0 时自动下架（需求文档 5.2.2） */
@@ -437,6 +463,7 @@ public class DishService {
         dishMapper.updateById(dish);
         evictCache(dishId);
         hotRankService.touchDishRank(dish);
+        esSyncService.indexDish(dishId);
     }
 
     /**
@@ -457,6 +484,7 @@ public class DishService {
         evictCache(dishId);
         // 榜单 ZSet 里的成员不会随菜品删除自动消失，必须主动失效，否则榜单会出现已删除菜品
         hotRankService.invalidateDishRank();
+        esSyncService.deleteDish(dishId);
         log.info("菜品已删除(逻辑删除): dishId={}, shopId={}", dishId, dish.getShopId());
     }
 

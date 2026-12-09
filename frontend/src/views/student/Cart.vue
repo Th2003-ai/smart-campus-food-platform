@@ -5,7 +5,9 @@
         <div class="header">
           <span>购物车</span>
           <div class="header-right">
-            <span v-if="shopName" class="text-muted">{{ shopName }}</span>
+            <span v-if="cartStore.groups.length" class="text-muted">
+              共 {{ cartStore.groups.length }} 家店，按店铺分别结算
+            </span>
             <el-button v-if="cartStore.items.length" text type="danger" @click="onClear">清空</el-button>
           </div>
         </div>
@@ -16,73 +18,80 @@
       </el-empty>
 
       <template v-else>
-        <div class="cart-list">
-          <div v-for="item in cartStore.items" :key="item.id" class="cart-row">
-            <el-checkbox
-              :model-value="item.selected === 1"
-              @change="(val: boolean) => onSelected(item, val)"
-            />
-
-            <div class="thumb">
-              <el-image :src="dishCover({ dishId: item.dishId, dishImage: item.dishImage })" fit="cover" class="thumb-img">
-                <template #error><div class="thumb-placeholder">🍽</div></template>
-              </el-image>
+        <div v-for="group in cartStore.groups" :key="group.shopId" class="shop-group">
+          <div class="shop-head">
+            <div class="shop-title">🏪 {{ group.shopName || '店铺' }}</div>
+            <div class="shop-actions">
+              <span class="shop-summary">
+                已选 {{ group.selectedCount }} 件 · ¥{{ money(group.selectedAmount) }}
+              </span>
+              <el-button
+                type="primary"
+                size="small"
+                :disabled="group.selectedCount === 0"
+                @click="openCheckout(group)"
+              >
+                去结算
+              </el-button>
             </div>
+          </div>
 
-            <div class="main">
-              <div class="name">{{ item.dishName }}</div>
-              <div class="meta">
-                <span class="price">¥{{ money(item.price) }}</span>
-                <el-tag v-if="item.dishStatus !== 1" type="danger" size="small">已下架</el-tag>
-                <el-tag
-                  v-else-if="item.stock !== undefined && item.quantity > item.stock"
-                  type="warning"
-                  size="small"
-                >
-                  库存不足（{{ item.stock }}）
-                </el-tag>
+          <div class="cart-list">
+            <div v-for="item in group.items" :key="item.id" class="cart-row">
+              <el-checkbox
+                :model-value="item.selected === 1"
+                @change="(val: boolean) => onSelected(item, val)"
+              />
+
+              <div class="thumb">
+                <el-image :src="dishCover({ dishId: item.dishId, dishImage: item.dishImage })" fit="cover" class="thumb-img">
+                  <template #error><div class="thumb-placeholder">🍽</div></template>
+                </el-image>
               </div>
+
+              <div class="main">
+                <div class="name">{{ item.dishName }}</div>
+                <div class="meta">
+                  <span class="price">¥{{ money(item.price) }}</span>
+                  <el-tag v-if="item.dishStatus !== 1" type="danger" size="small">已下架</el-tag>
+                  <el-tag
+                    v-else-if="item.stock !== undefined && item.quantity > item.stock"
+                    type="warning"
+                    size="small"
+                  >
+                    库存不足（{{ item.stock }}）
+                  </el-tag>
+                </div>
+              </div>
+
+              <el-input-number
+                :model-value="item.quantity"
+                :min="1"
+                :max="item.stock && item.stock > 0 ? item.stock : 99"
+                size="small"
+                @change="(val: number | undefined) => onQuantity(item, val)"
+              />
+
+              <div class="amount">¥{{ money(item.amount) }}</div>
+
+              <el-button text type="danger" @click="onRemove(item)">删除</el-button>
             </div>
-
-            <el-input-number
-              :model-value="item.quantity"
-              :min="1"
-              :max="item.stock && item.stock > 0 ? item.stock : 99"
-              size="small"
-              @change="(val: number | undefined) => onQuantity(item, val)"
-            />
-
-            <div class="amount">¥{{ money(item.amount) }}</div>
-
-            <el-button text type="danger" @click="onRemove(item)">删除</el-button>
           </div>
         </div>
 
-        <!-- 结算栏 -->
-        <div class="checkout-bar">
-          <div class="summary">
-            <span>已选 <b>{{ cartStore.selectedCount }}</b> 件</span>
-            <span class="total">合计 ¥{{ money(cartStore.selectedAmount) }}</span>
-          </div>
-          <div class="checkout-right">
-            <span v-if="minPriceGap > 0" class="gap">
-              还差 ¥{{ money(minPriceGap) }} 起送
-            </span>
-            <el-button
-              type="primary"
-              :disabled="!canCheckout"
-              @click="openCheckout"
-            >
-              去结算
-            </el-button>
-          </div>
+        <div class="checkout-tip text-muted">
+          购物车可同时放多家食堂的菜；每家店单独结算，互不影响。
         </div>
       </template>
     </el-card>
 
-    <!-- 结算弹窗 -->
+    <!-- 结算弹窗（当前店铺） -->
     <el-dialog v-model="dialogVisible" title="确认订单" width="560px">
       <el-form label-width="88px">
+        <el-form-item label="店铺">
+          <b>{{ activeGroup?.shopName || shop?.shopName || '' }}</b>
+        </el-form-item>
+
         <el-form-item label="收货地址">
           <div v-if="selectedAddress" class="addr-card" @click="addressPickerVisible = true">
             <div class="addr-main">
@@ -125,16 +134,27 @@
 
         <el-form-item label="费用明细">
           <div class="fee-box">
-            <div>商品金额 ¥{{ money(cartStore.selectedAmount) }}</div>
+            <div>商品金额 ¥{{ money(activeGroup?.selectedAmount ?? 0) }}</div>
             <div>配送费 ¥{{ money(deliveryFee) }}</div>
             <div class="total-line">应付 ¥{{ money(payableAmount) }}</div>
           </div>
         </el-form-item>
+
+        <el-alert
+          v-if="minPriceGap > 0"
+          :title="`还差 ¥${money(minPriceGap)} 起送`"
+          type="warning"
+          :closable="false"
+          show-icon
+          class="mb12"
+        />
       </el-form>
 
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
-        <el-button type="primary" :loading="submitting" @click="onSubmit">提交订单</el-button>
+        <el-button type="primary" :loading="submitting" :disabled="minPriceGap > 0" @click="onSubmit">
+          提交订单
+        </el-button>
       </template>
     </el-dialog>
 
@@ -163,7 +183,7 @@ import {
 import { createOrder } from '@/api/order'
 import { getShopDetail, type Shop } from '@/api/shop'
 import { listAddress, getProfile, type UserAddress } from '@/api/user'
-import { useCartStore } from '@/store/cart'
+import { useCartStore, type CartGroup } from '@/store/cart'
 import { joinAddress, money } from '@/utils/dict'
 import { dishCover } from '@/utils/image'
 import AddressPicker from '@/components/AddressPicker.vue'
@@ -171,6 +191,7 @@ import AddressPicker from '@/components/AddressPicker.vue'
 const router = useRouter()
 const cartStore = useCartStore()
 
+const activeGroup = ref<CartGroup | null>(null)
 const shop = ref<Shop | null>(null)
 const addresses = ref<UserAddress[]>([])
 
@@ -200,34 +221,17 @@ function newRequestId(): string {
   return `req-${Date.now()}-${Math.random().toString(16).slice(2, 10)}`
 }
 
-const shopName = computed(() => cartStore.items[0]?.shopName || shop.value?.shopName || '')
 const minPrice = computed(() => shop.value?.minPrice ?? 0)
-const minPriceGap = computed(() => Math.max(0, minPrice.value - cartStore.selectedAmount))
+const minPriceGap = computed(() =>
+  Math.max(0, minPrice.value - (activeGroup.value?.selectedAmount ?? 0))
+)
 
 /** 自取不收配送费，与后端 createOrder 的逻辑保持一致 */
 const deliveryFee = computed(() => (deliveryType.value === 2 ? 0 : shop.value?.deliveryFee ?? 0))
-const payableAmount = computed(() => cartStore.selectedAmount + deliveryFee.value)
-
-const canCheckout = computed(
-  () => cartStore.selectedCount > 0 && minPriceGap.value <= 0
-)
-
-async function loadShop() {
-  const shopId = cartStore.shopId
-  if (!shopId) {
-    shop.value = null
-    return
-  }
-  try {
-    shop.value = await getShopDetail(shopId)
-  } catch {
-    shop.value = null
-  }
-}
+const payableAmount = computed(() => (activeGroup.value?.selectedAmount ?? 0) + deliveryFee.value)
 
 onMounted(async () => {
   await cartStore.refresh()
-  await loadShop()
 })
 
 async function onSelected(item: CartItem, checked: boolean) {
@@ -254,7 +258,6 @@ async function onRemove(item: CartItem) {
   try {
     await removeCartItem(item.id)
     await cartStore.refresh()
-    await loadShop()
   } catch {
     // 拦截器已提示
   }
@@ -262,7 +265,7 @@ async function onRemove(item: CartItem) {
 
 async function onClear() {
   try {
-    await ElMessageBox.confirm('确定清空购物车？', '提示', { type: 'warning' })
+    await ElMessageBox.confirm('确定清空购物车（所有店铺）？', '提示', { type: 'warning' })
   } catch {
     return
   }
@@ -299,12 +302,20 @@ function onAddressesChanged(list: UserAddress[]) {
   }
 }
 
-async function openCheckout() {
-  deliveryType.value = shop.value?.deliveryFee ? 1 : 2
+/** 按店铺结算：只结算当前分组里勾选的菜 */
+async function openCheckout(group: CartGroup) {
+  activeGroup.value = group
+  shop.value = null
+  deliveryType.value = 1
   remark.value = ''
   payType.value = 1
-  // 每次进入结算页生成一个幂等键：重复提交同一个键，后端只会创建一单
   requestId.value = newRequestId()
+  try {
+    shop.value = await getShopDetail(group.shopId)
+  } catch {
+    shop.value = null
+  }
+  deliveryType.value = shop.value?.deliveryFee ? 1 : 2
   await loadAddresses(true)
   try {
     const profile = await getProfile()
@@ -316,6 +327,10 @@ async function openCheckout() {
 }
 
 async function onSubmit() {
+  const group = activeGroup.value
+  if (!group) {
+    return
+  }
   const address = addresses.value.find((a) => a.id === selectedAddressId.value)
   if (!address) {
     ElMessage.warning('请选择收货地址')
@@ -325,6 +340,8 @@ async function onSubmit() {
   try {
     await createOrder(
       {
+        // 只结算当前店铺，购物车其它店铺的菜保留
+        shopId: group.shopId,
         deliveryType: deliveryType.value,
         // 1 余额（后端扣 student.balance，不足会拒单） / 2 模拟第三方
         payType: payType.value,
@@ -335,12 +352,15 @@ async function onSubmit() {
       },
       requestId.value || undefined
     )
-    // 下单成功：作废本次幂等键，下次进入结算页会重新生成
     requestId.value = ''
-    ElMessage.success('下单成功')
     dialogVisible.value = false
     await cartStore.refresh()
-    router.push('/student/orders')
+    if (cartStore.items.length) {
+      ElMessage.success('下单成功，购物车还有其他店铺的菜品，可继续结算')
+    } else {
+      ElMessage.success('下单成功')
+      router.push('/student/orders')
+    }
   } catch {
     // 库存不足等业务错误由拦截器提示；requestId 保留，重试时仍受幂等保护
   } finally {
@@ -365,10 +385,35 @@ async function onSubmit() {
   align-items: center;
   gap: 12px;
 }
+.shop-group {
+  margin-bottom: 18px;
+}
+.shop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  background: #f7f9ff;
+  border: 1px solid #e8eefc;
+  border-radius: 8px;
+}
+.shop-title {
+  font-weight: 600;
+}
+.shop-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.shop-summary {
+  font-size: 13px;
+  color: #606266;
+}
 .cart-list {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  margin-top: 10px;
 }
 .cart-row {
   display: flex;
@@ -422,32 +467,9 @@ async function onSubmit() {
   font-weight: 600;
   color: #f56c6c;
 }
-.checkout-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 16px;
-  padding-top: 16px;
-  border-top: 1px solid #ebeef5;
-}
-.summary {
-  display: flex;
-  gap: 16px;
-  align-items: baseline;
-}
-.total {
-  font-size: 16px;
-  font-weight: 600;
-  color: #f56c6c;
-}
-.checkout-right {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.gap {
+.checkout-tip {
+  margin-top: 8px;
   font-size: 12px;
-  color: #e6a23c;
 }
 .balance-hint {
   margin-left: 12px;
@@ -514,6 +536,9 @@ async function onSubmit() {
 .total-line {
   font-weight: 600;
   color: #f56c6c;
+}
+.mb12 {
+  margin-bottom: 12px;
 }
 .text-muted {
   color: #909399;

@@ -67,7 +67,7 @@ public class CartService {
         return result;
     }
 
-    /** 加入购物车：同店铺约束 + 同菜品同规格合并数量 */
+    /** 加入购物车：允许跨店铺（按店铺分别结算） + 同菜品同规格合并数量 */
     @Transactional(rollbackFor = Exception.class)
     public void addToCart(String userId, AddCartRequest request) {
         int quantity = request.getQuantity() == null ? 1 : request.getQuantity();
@@ -80,13 +80,8 @@ public class CartService {
             throw new BusinessException(CODE_DISH_UNAVAILABLE, "菜品已下架，无法加入购物车");
         }
 
-        // 购物车内已有其他店铺的菜品时给出提示，避免结算时才发现（需求文档 5.1.4）
         List<CartItem> exists = cartItemMapper.selectList(new LambdaQueryWrapper<CartItem>()
                 .eq(CartItem::getUserId, userId));
-        boolean otherShop = exists.stream().anyMatch(i -> !i.getShopId().equals(dish.getShopId()));
-        if (otherShop) {
-            throw new BusinessException(CODE_SHOP_MISMATCH, "购物车中已有其他店铺的菜品，请先结算或清空");
-        }
 
         CartItem same = exists.stream()
                 .filter(i -> i.getDishId().equals(request.getDishId())
@@ -151,6 +146,17 @@ public class CartService {
     @Transactional(rollbackFor = Exception.class)
     public void clear(String userId) {
         cartItemMapper.delete(new LambdaQueryWrapper<CartItem>().eq(CartItem::getUserId, userId));
+    }
+
+    /** 删除已结算的购物车项（多店铺购物车只清当前店铺） */
+    @Transactional(rollbackFor = Exception.class)
+    public void removeItems(String userId, List<String> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return;
+        }
+        cartItemMapper.delete(new LambdaQueryWrapper<CartItem>()
+                .eq(CartItem::getUserId, userId)
+                .in(CartItem::getId, ids));
     }
 
     /** 取购物车中已勾选的项（下单时使用） */

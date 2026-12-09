@@ -33,6 +33,21 @@ public interface DishMapper extends BaseMapper<Dish> {
     int restoreStock(@Param("dishId") String dishId, @Param("quantity") int quantity);
 
     /**
+     * 全文检索（MySQL ngram）：按相关度排序，匹配名称/标签/描述/食材。
+     *
+     * <p>ngram_token_size=2，因此关键词至少 2 个字；单字由 Service 回退 LIKE。
+     */
+    @Select("<script>"
+            + "SELECT * FROM dish WHERE deleted = 0 AND status = 1 "
+            + "AND MATCH(dish_name, tags, description, ingredients) AGAINST(#{keyword}) "
+            + "<if test='shopId != null and shopId != \"\"'>AND shop_id = #{shopId} </if>"
+            + "ORDER BY MATCH(dish_name, tags, description, ingredients) AGAINST(#{keyword}) DESC, "
+            + "monthly_sales DESC LIMIT #{limit}"
+            + "</script>")
+    List<Dish> searchFulltext(@Param("keyword") String keyword, @Param("shopId") String shopId,
+                              @Param("limit") int limit);
+
+    /**
      * 关键词检索（AI 语义搜索的降级兜底方案）。
      *
      * <p>大模型返回解析失败时，退化为按菜品名、描述、标签、食材的关键词匹配。

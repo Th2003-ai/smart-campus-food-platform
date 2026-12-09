@@ -33,6 +33,7 @@ import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -205,16 +206,29 @@ public class OrderService {
 
     /** 真正的下单逻辑（由带幂等保护的 createOrder 调用） */
     private OrderVO doCreateOrder(String userId, CreateOrderRequest request, String requestId) {
-        List<CartItem> cartItems = cartService.listSelected(userId);
-        if (cartItems.isEmpty()) {
+        List<CartItem> selected = cartService.listSelected(userId);
+        if (selected.isEmpty()) {
             throw new BusinessException(CODE_CART_EMPTY, "购物车中没有已勾选的商品");
         }
 
-        String shopId = cartItems.get(0).getShopId();
-        boolean multiShop = cartItems.stream().anyMatch(item -> !item.getShopId().equals(shopId));
-        if (multiShop) {
-            throw new BusinessException(30011, "同一订单只能包含同一店铺的菜品");
+        // 购物车允许多家店：按 shopId 只结算当前店铺，其它店铺的菜保留
+        List<CartItem> cartItems;
+        if (StringUtils.hasText(request.getShopId())) {
+            cartItems = selected.stream()
+                    .filter(item -> request.getShopId().equals(item.getShopId()))
+                    .toList();
+            if (cartItems.isEmpty()) {
+                throw new BusinessException(CODE_CART_EMPTY, "该店铺没有已勾选的商品");
+            }
+        } else {
+            String firstShop = selected.get(0).getShopId();
+            if (selected.stream().anyMatch(item -> !item.getShopId().equals(firstShop))) {
+                throw new BusinessException(30011, "购物车含多家店铺，请指定要结算的店铺");
+            }
+            cartItems = selected;
         }
+
+        String shopId = cartItems.get(0).getShopId();
 
         Shop shop = shopService.getDetail(shopId);
         if (shop.getBusinessStatus() == null || shop.getBusinessStatus() != 1) {
@@ -294,8 +308,8 @@ public class OrderService {
         statusLog.setReason("学生提交订单");
         orderStatusLogMapper.insert(statusLog);
 
-        // 5) 清空购物车
-        cartService.clear(userId);
+        // 5) 只清空已结算店铺的购物车项，其它店铺的菜保留
+        cartService.removeItems(userId, cartItems.stream().map(CartItem::getId).toList());
 
         // 6) 实时通知商户有新订单
         notifyMerchantNewOrder(shopId, order);

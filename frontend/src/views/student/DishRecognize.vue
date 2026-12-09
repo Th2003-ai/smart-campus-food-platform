@@ -11,6 +11,20 @@
         上传一张<b>只拍一道菜</b>的照片，系统会识别它是哪道菜，并给出最可能的几道候选。
         识别准确率约 <b>80%</b>（官方测试集 top-1），请在光线充足、菜品完整入镜时拍摄。
       </p>
+      <div class="scope">
+        <span class="scope-label">识别范围</span>
+        <el-select
+          v-model="selectedShopId"
+          placeholder="全部食堂"
+          clearable
+          style="width: 220px"
+          @change="onShopChange"
+        >
+          <el-option label="全部食堂" value="" />
+          <el-option v-for="s in shops" :key="s.id" :label="s.shopName" :value="s.id" />
+        </el-select>
+        <span class="text-muted small">选择食堂后，只显示该食堂在售的菜；没有会提示“本店暂无”</span>
+      </div>
     </el-card>
 
     <el-row :gutter="16" class="body">
@@ -116,7 +130,13 @@
             <div v-if="result.linkage" class="linkage">
               <el-alert
                 :title="result.linkage.message"
-                :type="result.linkage.orderable ? 'success' : 'warning'"
+                :type="
+                  result.linkage.matched
+                    ? result.linkage.orderable
+                      ? 'success'
+                      : 'warning'
+                    : 'error'
+                "
                 :closable="false"
                 show-icon
               />
@@ -135,30 +155,32 @@
                     type="primary"
                     size="small"
                     :disabled="!d.orderable"
-                    @click="goDish(d.dishId)"
+                    :loading="addingId === d.dishId"
+                    @click="addDish(d)"
                   >
-                    去下单
+                    加入购物车
                   </el-button>
                 </div>
               </div>
 
               <div v-if="result.linkage.alternatives.length" class="alt">
-                <div class="text-muted small mb8">食堂在售的相近菜品</div>
+                <div class="text-muted small mb8">相近可点的菜品</div>
                 <div class="alt-wrap">
                   <el-button
                     v-for="d in result.linkage.alternatives"
                     :key="d.dishId"
                     size="small"
                     plain
-                    @click="goDish(d.dishId)"
+                    :loading="addingId === d.dishId"
+                    @click="addDish(d)"
                   >
-                    {{ d.dishName }} ¥{{ Number(d.price).toFixed(2) }}
+                    {{ d.dishName }} ¥{{ Number(d.price).toFixed(2) }} · 加入
                   </el-button>
                 </div>
               </div>
 
               <div v-if="result.linkage.recognizableDishCount" class="text-muted small mt8">
-                本店共 {{ result.linkage.recognizableDishCount }} 道菜支持拍照识别
+                当前范围共 {{ result.linkage.recognizableDishCount }} 道菜支持拍照识别
               </div>
             </div>
 
@@ -188,15 +210,22 @@
         </el-card>
       </el-col>
     </el-row>
+
+    <div v-if="cartCount > 0" class="cart-bar">
+      <span>已加入购物车 {{ cartCount }} 件</span>
+      <el-button type="primary" @click="goCart">去购物车</el-button>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage, type UploadFile } from 'element-plus'
 import { useRouter } from 'vue-router'
 
-import { recognizeDish, type DishRecognitionResult } from '@/api/dishVision'
+import { addToCart } from '@/api/cart'
+import { recognizeDish, type DishMatch, type DishRecognitionResult } from '@/api/dishVision'
+import { listShops, type Shop } from '@/api/shop'
 
 const router = useRouter()
 const MAX_MB = 10
@@ -208,6 +237,19 @@ const fileSizeMb = ref(0)
 const loading = ref(false)
 const result = ref<DishRecognitionResult | null>(null)
 const errorMsg = ref('')
+const shops = ref<Shop[]>([])
+const selectedShopId = ref('')
+const addingId = ref('')
+const cartCount = ref(0)
+
+onMounted(async () => {
+  try {
+    const page = await listShops({ pageNum: 1, pageSize: 50 })
+    shops.value = page.list
+  } catch {
+    // 店铺列表失败不影响识别主体功能
+  }
+})
 
 onUnmounted(() => {
   if (previewUrl.value) {
@@ -246,13 +288,41 @@ async function onRecognize() {
   loading.value = true
   errorMsg.value = ''
   try {
-    result.value = await recognizeDish(file.value, 5)
+    result.value = await recognizeDish(file.value, 5, selectedShopId.value || undefined)
   } catch (e) {
     // 业务错误已由 request 拦截器提示，这里只保留就地提示
     errorMsg.value = e instanceof Error ? e.message : '识别失败，请稍后重试'
   } finally {
     loading.value = false
   }
+}
+
+/** 切换食堂后，用同一张图重新匹配（不重新选图） */
+function onShopChange() {
+  if (file.value && result.value) {
+    onRecognize()
+  }
+}
+
+/** 直接在当前页面加入购物车 */
+async function addDish(d: DishMatch) {
+  if (!d.orderable) {
+    return
+  }
+  addingId.value = d.dishId
+  try {
+    await addToCart({ dishId: d.dishId, quantity: 1 })
+    cartCount.value += 1
+    ElMessage.success(`已加入购物车：${d.dishName}`)
+  } catch {
+    // 后端会提示“购物车只能放同一家店”等业务原因
+  } finally {
+    addingId.value = ''
+  }
+}
+
+function goCart() {
+  router.push('/student/cart')
 }
 
 function reset() {
@@ -271,11 +341,6 @@ function percent(p: number) {
   return Math.round(Math.max(0, Math.min(1, p)) * 100)
 }
 
-/** 跳到菜品详情页完成下单 */
-function goDish(dishId: string) {
-  router.push(`/student/dish/${dishId}`)
-}
-
 function colorOf(p: number) {
   if (p >= 0.6) {
     return '#67c23a'
@@ -292,6 +357,31 @@ function colorOf(p: number) {
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.scope {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+.scope-label {
+  font-weight: 600;
+}
+.cart-bar {
+  position: sticky;
+  bottom: 16px;
+  margin-top: 16px;
+  padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 8%);
+  font-weight: 600;
 }
 .title {
   font-size: 16px;

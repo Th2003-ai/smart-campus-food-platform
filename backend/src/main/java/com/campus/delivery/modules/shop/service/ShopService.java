@@ -13,6 +13,7 @@ import com.campus.delivery.modules.shop.mapper.ShopMapper;
 import com.campus.delivery.modules.user.service.UserService;
 import com.campus.delivery.security.UserContext;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -32,6 +33,7 @@ import java.util.concurrent.TimeUnit;
  *   <li>商户端所有操作通过 {@link #currentMerchantId()} 取本店，禁止前端传 merchantId。</li>
  * </ul>
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ShopService {
@@ -41,14 +43,52 @@ public class ShopService {
     private final UserService userService;
     private final RedisTemplate<String, Object> redisTemplate;
     private final com.campus.delivery.modules.rank.service.HotRankService hotRankService;
+    /** ES 检索与同步（ES 关闭时自动回退 MySQL） */
+    private final com.campus.delivery.modules.search.service.EsSearchService esSearchService;
+    private final com.campus.delivery.modules.search.service.EsSyncService esSyncService;
 
-    /** 店铺列表（学生端首页） */
+    /** 店铺列表（学生端首页）：关键词优先走全文索引，单字/失败回退 LIKE */
     public PageResult<Shop> pageShops(String categoryId, String keyword, String sortBy,
                                       long pageNum, long pageSize) {
+        String kw = StringUtils.hasText(keyword) ? keyword.trim() : null;
+        // 1) 有关键词且长度 >= 2 时优先走 ES
+        if (kw != null && kw.length() >= 2 && esSearchService.enabled()) {
+            PageResult<Shop> esPage = esSearchService.searchShops(kw, pageNum, pageSize);
+            if (esPage != null && esPage.getTotal() > 0) {
+                return esPage;
+            }
+        }
+        // 2) ES 关闭/无结果 → MySQL 全文索引（单字回退 LIKE）
+        boolean fulltext = kw != null && kw.length() >= 2;
+        Page<Shop> page;
+        try {
+            page = shopMapper.selectPage(Page.of(pageNum, pageSize),
+                    buildShopWrapper(categoryId, kw, sortBy, fulltext));
+            if (fulltext && page.getRecords().isEmpty()) {
+                page = shopMapper.selectPage(Page.of(pageNum, pageSize),
+                        buildShopWrapper(categoryId, kw, sortBy, false));
+            }
+        } catch (Exception e) {
+            log.warn("店铺全文检索失败，回退 LIKE: keyword={}, err={}", kw, e.getMessage());
+            page = shopMapper.selectPage(Page.of(pageNum, pageSize),
+                    buildShopWrapper(categoryId, kw, sortBy, false));
+        }
+        return PageResult.of(page.getTotal(), page.getCurrent(), page.getSize(), page.getRecords());
+    }
+
+    private LambdaQueryWrapper<Shop> buildShopWrapper(String categoryId, String keyword,
+                                                      String sortBy, boolean fulltext) {
         LambdaQueryWrapper<Shop> wrapper = new LambdaQueryWrapper<Shop>()
                 .eq(Shop::getBanStatus, 0)
-                .eq(StringUtils.hasText(categoryId), Shop::getCategoryId, categoryId)
-                .like(StringUtils.hasText(keyword), Shop::getShopName, keyword);
+                .eq(StringUtils.hasText(categoryId), Shop::getCategoryId, categoryId);
+        if (StringUtils.hasText(keyword)) {
+            if (fulltext) {
+                wrapper.apply("MATCH(shop_name, description) AGAINST({0})", keyword);
+            } else {
+                wrapper.and(w -> w.like(Shop::getShopName, keyword)
+                        .or().like(Shop::getDescription, keyword));
+            }
+        }
         // 营业中的店铺优先展示
         wrapper.orderByDesc(Shop::getBusinessStatus);
         if ("score".equalsIgnoreCase(sortBy)) {
@@ -56,9 +96,7 @@ public class ShopService {
         } else {
             wrapper.orderByDesc(Shop::getMonthlySales);
         }
-
-        Page<Shop> page = shopMapper.selectPage(Page.of(pageNum, pageSize), wrapper);
-        return PageResult.of(page.getTotal(), page.getCurrent(), page.getSize(), page.getRecords());
+        return wrapper;
     }
 
     // ------------------------------------------------------------------
@@ -123,6 +161,7 @@ public class ShopService {
         shopMapper.updateById(shop);
         evictCache(shop.getId());
         hotRankService.invalidateShopRank();
+        esSyncService.indexShop(shop.getId());
         return shop;
     }
 
@@ -137,6 +176,7 @@ public class ShopService {
         shopMapper.updateById(shop);
         evictCache(shop.getId());
         hotRankService.invalidateShopRank();
+        esSyncService.indexShop(shop.getId());
     }
 
     /**

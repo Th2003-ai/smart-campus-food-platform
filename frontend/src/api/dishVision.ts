@@ -69,12 +69,12 @@ export interface DishRecognitionResult {
  * 单菜品图片识别：上传一张只含一道菜的照片，返回 top-K 候选与可下单菜品。
  * 多菜同框会输出单一错误结果，页面文案已引导用户对准单个菜拍摄。
  */
-export function recognizeDish(file: File, topK = 5) {
+export function recognizeDish(file: File, topK = 5, shopId?: string) {
   const form = new FormData()
   form.append('file', file)
   // 不要手动设置 Content-Type，浏览器会自动补 multipart boundary
   return post<DishRecognitionResult>('/ai/dish/recognize', form, {
-    params: { topK },
+    params: shopId ? { topK, shopId } : { topK },
     timeout: 60000
   })
 }

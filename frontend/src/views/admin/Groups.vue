@@ -48,7 +48,11 @@
                         @change="(v: boolean) => toggleModule(mod, v)"
                         @click.stop
                       />
-                      <strong>{{ mod.module }}</strong>
+                      <strong>{{ mod.label || mod.module }}</strong>
+                      <code
+                        v-if="mod.label && mod.label !== mod.module"
+                        class="module-code"
+                      >{{ mod.module }}</code>
                       <span class="tip">{{ mod.methods.length }} 个接口</span>
                     </div>
                   </template>
@@ -58,7 +62,11 @@
                         :model-value="checkedKeys.includes(m.key)"
                         @change="(v: boolean) => toggleKey(m.key, v)"
                       >
-                        <code>{{ m.method }}</code>
+                        <span class="method-name">{{ m.summary || m.method }}</span>
+                        <code
+                          v-if="m.summary && m.summary !== m.method"
+                          class="method-code"
+                        >{{ m.method }}</code>
                       </el-checkbox>
                       <span class="path">{{ (m.paths || []).join(' / ') }}</span>
                     </div>
@@ -133,7 +141,11 @@ const filteredModules = computed(() => {
     .map((m) => ({
       ...m,
       methods: m.methods.filter(
-        (x) => x.method.toLowerCase().includes(kw) || m.module.toLowerCase().includes(kw)
+        (x) =>
+          x.method.toLowerCase().includes(kw) ||
+          (x.summary || '').toLowerCase().includes(kw) ||
+          m.module.toLowerCase().includes(kw) ||
+          (m.label || '').toLowerCase().includes(kw)
       )
     }))
     .filter((m) => m.methods.length > 0)
@@ -281,6 +293,25 @@ onMounted(load)
   display: flex;
   align-items: center;
   gap: 8px;
+}
+.module-code {
+  flex: 0 0 auto;
+  color: #a0a4ab;
+  font-size: 12px;
+  font-weight: 400;
+  background: #f5f7fa;
+  padding: 1px 6px;
+  border-radius: 4px;
+  line-height: 1.5;
+}
+.method-name {
+  color: #303133;
+}
+.method-code {
+  margin-left: 6px;
+  color: #a0a4ab;
+  font-size: 12px;
+  font-weight: 400;
 }
 .methods {
   display: grid;

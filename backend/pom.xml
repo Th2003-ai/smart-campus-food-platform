@@ -76,6 +76,12 @@
             <artifactId>spring-kafka</artifactId>
         </dependency>
 
+        <!-- Elasticsearch：全文检索（数据库 → ES 增量同步） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-elasticsearch</artifactId>
+        </dependency>
+
         <!-- Flink：实时热度计算。provided：不进 fat jar，由独立作业进程启动 -->
         <dependency>
             <groupId>org.apache.flink</groupId>

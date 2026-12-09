@@ -245,7 +245,8 @@ CREATE TABLE shop (
     PRIMARY KEY (id),
     KEY idx_merchant_id (merchant_id),
     KEY idx_category_id (category_id),
-    KEY idx_business_status (business_status)
+    KEY idx_business_status (business_status),
+    FULLTEXT KEY ft_shop_search (shop_name, description) WITH PARSER ngram
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='店铺表';
 
 -- 菜品分类表（店铺内分类：热销、主食、小吃、饮品等）
@@ -284,7 +285,8 @@ CREATE TABLE dish (
     KEY idx_shop_id (shop_id),
     KEY idx_category_id (category_id),
     KEY idx_status (status),
-    KEY idx_cfn_class (cfn_class)
+    KEY idx_cfn_class (cfn_class),
+    FULLTEXT KEY ft_dish_search (dish_name, tags, description, ingredients) WITH PARSER ngram
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='菜品表';
 
 -- 菜品规格表（大小份、辣度等）
@@ -603,7 +605,8 @@ CREATE TABLE knowledge_base (
     create_time  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     update_time  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (id),
-    KEY idx_category (category)
+    KEY idx_category (category),
+    FULLTEXT KEY ft_kb_search (question, keywords, answer) WITH PARSER ngram
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='客服知识库表';
 
 -- 客服工单表（AI 无法回答时转人工）

@@ -17,11 +17,12 @@ export interface GroupMatrix {
   scopesAllowed: string[]
 }
 
-/** 代码里真实存在的接口：模块 -> 方法 */
+/** 代码里真实存在的接口：模块 -> 方法（label/summary 来自 @Tag/@Operation 中文名） */
 export interface EndpointTree {
   modules: Array<{
     module: string
-    methods: Array<{ method: string; key: string; paths: string[] }>
+    label?: string
+    methods: Array<{ method: string; key: string; summary?: string; paths: string[] }>
   }>
   total: number
 }

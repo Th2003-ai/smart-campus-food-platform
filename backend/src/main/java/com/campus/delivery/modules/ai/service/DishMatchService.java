@@ -9,6 +9,7 @@ import com.campus.delivery.modules.dish.mapper.DishMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -37,8 +38,10 @@ public class DishMatchService {
     /**
      * @param best       概率最高的候选
      * @param candidates top-K 候选（按概率降序）
+     * @param shopId     限定食堂；为空表示全平台
      */
-    public DishLinkageVO link(DishPrediction best, List<DishPrediction> candidates) {
+    public DishLinkageVO link(DishPrediction best, List<DishPrediction> candidates, String shopId) {
+        boolean scoped = StringUtils.hasText(shopId);
         Map<String, DishPrediction> byCode = new LinkedHashMap<>();
         for (DishPrediction p : candidates) {
             if (p.getCode() != null) {
@@ -49,6 +52,7 @@ public class DishMatchService {
         List<Dish> found = byCode.isEmpty() ? List.of()
                 : dishMapper.selectList(new LambdaQueryWrapper<Dish>()
                         .in(Dish::getCfnClass, byCode.keySet())
+                        .eq(scoped, Dish::getShopId, shopId)
                         .orderByDesc(Dish::getStatus)
                         .orderByDesc(Dish::getMonthlySales));
 
@@ -78,14 +82,16 @@ public class DishMatchService {
         }
         alternatives = alternatives.stream().limit(MAX_ALTERNATIVES).toList();
 
-        Long count = dishMapper.selectCount(new LambdaQueryWrapper<Dish>().isNotNull(Dish::getCfnClass));
+        Long count = dishMapper.selectCount(new LambdaQueryWrapper<Dish>()
+                .isNotNull(Dish::getCfnClass)
+                .eq(scoped, Dish::getShopId, shopId));
 
         return DishLinkageVO.builder()
                 .recognizedName(best.getName())
                 .recognizedCode(best.getCode())
                 .matched(matched)
                 .orderable(orderable)
-                .message(buildMessage(best, dishes, alternatives, matched, orderable))
+                .message(buildMessage(best, dishes, alternatives, matched, orderable, scoped))
                 .dishes(dishes)
                 .alternatives(alternatives)
                 .recognizableDishCount(count == null ? 0 : count.intValue())
@@ -93,19 +99,22 @@ public class DishMatchService {
     }
 
     private String buildMessage(DishPrediction best, List<DishMatchVO> dishes,
-                                List<DishMatchVO> alternatives, boolean matched, boolean orderable) {
+                                List<DishMatchVO> alternatives, boolean matched, boolean orderable,
+                                boolean scoped) {
+        String where = scoped ? "本店" : "食堂";
         if (orderable) {
             String names = names(dishes.stream().filter(d -> Boolean.TRUE.equals(d.getOrderable())).toList(), 2);
-            return "食堂在售：" + names + "，可直接下单";
+            return where + "在售：" + names + "，可直接加入购物车";
         }
         if (matched) {
-            return "食堂有「" + best.getName() + "」，但当前已下架或售罄";
+            return where + "有「" + best.getName() + "」，但当前已下架或售罄";
         }
         if (!alternatives.isEmpty()) {
-            return "食堂暂无「" + best.getName() + "」，你可以看看这些相近的菜："
+            return where + "暂无「" + best.getName() + "」，你可以看看这些相近的菜："
                     + names(alternatives, 3);
         }
-        return "食堂暂无「" + best.getName() + "」，可以换一道菜，或手动搜索";
+        return where + "暂无「" + best.getName() + "」"
+                + (scoped ? "，可以换一家食堂" : "") + "，或手动搜索";
     }
 
     private static String names(List<DishMatchVO> list, int limit) {

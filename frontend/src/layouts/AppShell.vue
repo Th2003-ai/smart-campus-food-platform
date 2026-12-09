@@ -498,28 +498,36 @@ onUnmounted(() => {
   font-weight: 600;
 }
 .header-search {
-  flex: 1;
-  max-width: 520px;
+  flex: 1 1 220px;
+  min-width: 0;
+  max-width: 420px;
   display: flex;
   align-items: center;
   gap: 10px;
+}
+.header-search :deep(.el-input) {
+  min-width: 0;
 }
 .search-icon {
   filter: grayscale(1);
   opacity: 0.6;
 }
 .header-nav {
-  flex: 1;
+  flex: 2 1 0;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 4px;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
 }
 .header-nav::-webkit-scrollbar {
   display: none;
 }
 .nav-item {
+  flex: 0 0 auto;
   padding: 8px 12px;
   border-radius: 10px;
   color: #41464d;
@@ -584,6 +592,53 @@ onUnmounted(() => {
 /* ---------------- 学生端底部导航 ---------------- */
 .tabbar {
   display: none;
+}
+
+/* 窄一点的窗口：优先收起顶部搜索框，把宽度让给功能键（搜索入口仍在导航里） */
+@media (max-width: 1280px) {
+  .header-search {
+    display: none;
+  }
+}
+
+/* 再窄：顶部改成两行，操作区第一行、导航第二行，导航可横向滑动，绝不会被裁掉 */
+@media (max-width: 1200px) {
+  .shell-header {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 60px;
+    padding: 8px 16px;
+    row-gap: 6px;
+  }
+  .header-left {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .header-actions {
+    margin-left: auto;
+  }
+  .header-nav {
+    order: 10;
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+    overflow-x: visible;
+    row-gap: 4px;
+    padding-bottom: 2px;
+  }
+  .shell-main {
+    padding-top: 12px;
+  }
+}
+
+@media (max-width: 1100px) {
+  .location {
+    display: none;
+  }
+  .brand-tag {
+    display: none;
+  }
 }
 
 @media (max-width: 900px) {

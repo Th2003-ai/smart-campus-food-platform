@@ -60,6 +60,8 @@ public class ChatbotService {
     private final OrderService orderService;
     private final TicketService ticketService;
     private final RedisTemplate<String, Object> redisTemplate;
+    /** ES 知识库检索（不可用时回退 MySQL） */
+    private final com.campus.delivery.modules.search.service.EsSearchService esSearchService;
 
     /** 多轮对话问答 */
     public Map<String, Object> chat(String userId, AiChatRequest request) {
@@ -69,7 +71,7 @@ public class ChatbotService {
         String question = request.getMessage();
 
         List<String> history = loadContext(sessionId);
-        List<KnowledgeBase> knowledge = knowledgeBaseMapper.searchByKeyword(shortKeyword(question), KNOWLEDGE_LIMIT);
+        List<KnowledgeBase> knowledge = searchKnowledge(shortKeyword(question));
         String orderContext = buildOrderContext(userId, question);
 
         Map<String, Object> result = new HashMap<>(8);
@@ -132,7 +134,7 @@ public class ChatbotService {
                 : UUID.randomUUID().toString().replace("-", "");
         String question = request.getMessage();
 
-        List<KnowledgeBase> knowledge = knowledgeBaseMapper.searchByKeyword(shortKeyword(question), KNOWLEDGE_LIMIT);
+        List<KnowledgeBase> knowledge = searchKnowledge(shortKeyword(question));
         String orderContext = buildOrderContext(userId, question);
 
         Map<String, Object> done = new HashMap<>(8);
@@ -256,6 +258,33 @@ public class ChatbotService {
         }
         String cleaned = question.replaceAll("[？?！!。，,、\\s]+", "");
         return cleaned.length() <= 10 ? cleaned : cleaned.substring(0, 10);
+    }
+
+    /** 知识库召回：优先全文索引，单字或索引不可用时回退 LIKE */
+    private List<KnowledgeBase> searchKnowledge(String keyword) {
+        if (!StringUtils.hasText(keyword)) {
+            return List.of();
+        }
+        String kw = keyword.trim();
+        // 1) 优先 ES
+        if (esSearchService.enabled()) {
+            List<KnowledgeBase> esHits = esSearchService.searchKnowledge(kw, KNOWLEDGE_LIMIT);
+            if (!esHits.isEmpty()) {
+                return esHits;
+            }
+        }
+        // 2) ES 关闭/无结果 → MySQL 全文索引
+        if (kw.length() >= 2) {
+            try {
+                List<KnowledgeBase> hits = knowledgeBaseMapper.searchFulltext(kw, KNOWLEDGE_LIMIT);
+                if (!hits.isEmpty()) {
+                    return hits;
+                }
+            } catch (Exception e) {
+                log.warn("知识库全文检索失败，回退 LIKE: keyword={}, err={}", kw, e.getMessage());
+            }
+        }
+        return knowledgeBaseMapper.searchByKeyword(kw, KNOWLEDGE_LIMIT);
     }
 
     private void createTicket(String userId, String sessionId, String question, String orderId) {

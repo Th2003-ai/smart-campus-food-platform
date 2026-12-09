@@ -64,6 +64,12 @@ spring:
         acknowledge-mode: manual
         prefetch: 1
 
+  # Elasticsearch：全文检索（未启动时搜索自动回退 MySQL 全文索引）
+  elasticsearch:
+    uris: ${ES_URIS:http://localhost:9200}
+    connection-timeout: 3s
+    socket-timeout: 10s
+
   # Kafka 连接（本机默认 9092；与 RabbitMQ 并行，两条链路各发一份）
   kafka:
     bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
@@ -111,6 +117,10 @@ campus:
     center-lng: 104.201600
     customer-lat: 30.561812
     customer-lng: 104.204659
+  # Elasticsearch 同步开关：ES 没启动时设 false，搜索回退 MySQL
+  es:
+    enabled: ${CAMPUS_ES_ENABLED:true}
+    sync-interval-ms: ${CAMPUS_ES_SYNC_MS:60000}
   # 消息队列开关：本机没装 RabbitMQ / Kafka 时保持 false，
   # 否则监听容器会每 5 秒重连一次，把控制台刷满连接失败日志。
   # 演示时：启动中间件后把对应环境变量设为 true（或直接改这里为 true）再重启。

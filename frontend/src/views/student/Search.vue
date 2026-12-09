@@ -5,7 +5,7 @@
       <div class="search-row">
         <el-input
           v-model="keyword"
-          placeholder="输入菜品或店铺名称，停顿自动搜索，回车立即搜索"
+          placeholder="全文检索：菜品名 / 标签 / 食材 / 店铺名"
           clearable
           @input="onInput"
           @keyup.enter="onEnter"
