@@ -135,7 +135,7 @@ async function start() {
       const pcm = new Int16Array(input.length)
       for (let i = 0; i < input.length; i += 1) {
         const s = Math.max(-1, Math.min(1, input[i]))
-        pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff
+        pcm[i] = s < 0 ? s * 0x8000 : s * 0x7fff  /*补码边界。都乘 32768 时 +1.0 会回绕成 −32768（爆音）。*/
       }
       socket.send(pcm.buffer)
     }
