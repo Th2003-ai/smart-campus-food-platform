@@ -3,6 +3,7 @@ package com.campus.delivery.modules.ai.service;
 import com.campus.delivery.common.constant.RedisKeys;
 import com.campus.delivery.modules.ai.client.LlmClient;
 import com.campus.delivery.modules.ai.prompt.PromptTemplates;
+import com.campus.delivery.modules.behavior.service.BehaviorService;
 import com.campus.delivery.modules.dish.entity.Dish;
 import com.campus.delivery.modules.dish.service.DishService;
 import com.campus.delivery.modules.user.entity.DietProfile;
@@ -46,6 +47,7 @@ public class RecommendService {
     private final DishService dishService;
     private final UserService userService;
     private final NlOrderService nlOrderService;
+    private final BehaviorService behaviorService;
     private final RedisTemplate<String, Object> redisTemplate;
 
     // ------------------------------------------------------------------
@@ -75,16 +77,20 @@ public class RecommendService {
         List<Dish> candidates = dishService.listOnShelfDishes(null, CANDIDATE_LIMIT);
         List<Dish> filtered = nlOrderService.filterAllergens(candidates, profile);
 
+        // Flink 30 秒窗口算出的实时热度：既当重排提示词，也当冷启动排序依据
+        List<Map<String, Object>> hot = flinkHot(size);
+
         List<Dish> recommended = null;
         String reason = null;
 
         if (llmClient.available() && !filtered.isEmpty()) {
             try {
-                Map<String, String> variables = new HashMap<>(4);
+                Map<String, String> variables = new HashMap<>(5);
                 variables.put("dietProfile", nlOrderService.describeProfile(profile));
                 variables.put("candidates", nlOrderService.describeDishes(filtered));
                 variables.put("scene", sceneText(scene));
                 variables.put("limit", String.valueOf(size));
+                variables.put("hotDishes", describeHot(hot));
 
                 String[] prompts = promptTemplates.systemAndUser("recommend-reason", variables);
                 JsonNode json = llmClient.chatForJson(prompts[0], prompts[1]);
@@ -106,17 +112,21 @@ public class RecommendService {
 
         boolean coldStart = false;
         if (recommended == null || recommended.isEmpty()) {
-            // 冷启动 / 降级：热门菜品 + 画像过滤（时段感知）
-            recommended = filtered.size() > size ? filtered.subList(0, size) : filtered;
+            // 冷启动 / 降级：按实时热度排序 + 画像过滤（时段感知）
+            List<Dish> ordered = sortByHot(filtered, hot);
+            recommended = ordered.size() > size ? ordered.subList(0, size) : ordered;
             coldStart = true;
-            reason = "根据校园热门菜品与你的饮食档案为你推荐";
+            reason = hot.isEmpty()
+                    ? "根据校园热门菜品与你的饮食档案为你推荐"
+                    : "根据实时热度榜（Flink 30 秒窗口）与你的饮食档案为你推荐";
         }
 
-        Map<String, Object> result = new HashMap<>(6);
+        Map<String, Object> result = new HashMap<>(7);
         result.put("dishes", recommended);
         result.put("reason", reason);
         result.put("coldStart", coldStart);
         result.put("scene", scene);
+        result.put("flinkHot", hot);
         result.put("modelVersion", llmClient.modelVersion());
 
         try {
@@ -127,6 +137,44 @@ public class RecommendService {
         }
         // TODO(成员1)：把推荐结果写入 recommend_record（含输入、解析条件、菜品ID、模型版本、校验状态）
         return result;
+    }
+
+    /** 读 Flink 实时热度（Redis ZSet）；不可用时返回空列表，不阻断推荐 */
+    public List<Map<String, Object>> flinkHot(int limit) {
+        try {
+            return behaviorService.flinkHot(limit);
+        } catch (Exception e) {
+            log.warn("读取 Flink 实时热度失败，推荐继续: {}", e.getMessage());
+            return List.of();
+        }
+    }
+
+    /** 把热度榜压成一段提示词，如「番茄鸡蛋盖饭(热度12)、现磨豆浆(热度9)」 */
+    private String describeHot(List<Map<String, Object>> hot) {
+        List<String> parts = new ArrayList<>();
+        for (Map<String, Object> row : hot) {
+            Object name = row.get("dishName");
+            if (name != null) {
+                parts.add(name + "(热度" + row.get("heat") + ")");
+            }
+        }
+        return String.join("、", parts);
+    }
+
+    /** 按实时热度重排候选菜：榜上的排前面，没上榜的保持原相对顺序（稳定排序） */
+    private List<Dish> sortByHot(List<Dish> dishes, List<Map<String, Object>> hot) {
+        if (hot.isEmpty() || dishes.isEmpty()) {
+            return dishes;
+        }
+        Map<String, Integer> order = new HashMap<>(hot.size());
+        for (int i = 0; i < hot.size(); i++) {
+            order.put(String.valueOf(hot.get(i).get("dishId")), i);
+        }
+        List<Dish> sorted = new ArrayList<>(dishes);
+        sorted.sort((a, b) -> Integer.compare(
+                order.getOrDefault(a.getId(), Integer.MAX_VALUE),
+                order.getOrDefault(b.getId(), Integer.MAX_VALUE)));
+        return sorted;
     }
 
     /** 时段感知：早/午/晚/夜宵 */

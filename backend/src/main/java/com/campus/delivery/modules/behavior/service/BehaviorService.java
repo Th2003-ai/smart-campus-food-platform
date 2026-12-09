@@ -5,6 +5,7 @@ import com.campus.delivery.common.exception.BusinessException;
 import com.campus.delivery.common.api.ResultCode;
 import com.campus.delivery.modules.behavior.entity.UserBehavior;
 import com.campus.delivery.modules.behavior.mapper.UserBehaviorMapper;
+import com.campus.delivery.modules.dish.entity.Dish;
 import com.campus.delivery.modules.mq.MqConstants;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -43,6 +44,7 @@ public class BehaviorService {
             Set.of(ACTION_VIEW, ACTION_CART, ACTION_ORDER, ACTION_FAVORITE);
 
     private final UserBehaviorMapper mapper;
+    private final com.campus.delivery.modules.dish.mapper.DishMapper dishMapper;
     private final StringRedisTemplate redis;
     private final KafkaTemplate<String, Object> kafkaTemplate;
 
@@ -94,13 +96,23 @@ public class BehaviorService {
         return mapper.topDishes(act, LocalDateTime.now().minusHours(Math.max(1, hours)), Math.max(1, limit));
     }
 
-    /** Flink 实时热度榜（Redis ZSet） */
+    /** Flink 实时热度榜（Redis ZSet），顺带补上菜名/价格/图片，前端可直接渲染 */
     public List<Map<String, Object>> flinkHot(int limit) {
         Set<org.springframework.data.redis.core.ZSetOperations.TypedTuple<String>> tuples =
                 redis.opsForZSet().reverseRangeWithScores(FLINK_HOT_KEY, 0, Math.max(1, limit) - 1);
         List<Map<String, Object>> list = new ArrayList<>();
-        if (tuples == null) {
+        if (tuples == null || tuples.isEmpty()) {
             return list;
+        }
+        // 一次批量查菜，避免 N+1；菜品被下架/删除时只留 id 和热度，不报错
+        List<String> ids = new ArrayList<>();
+        tuples.forEach(t -> ids.add(t.getValue()));
+        Map<String, Dish> dishMap = new LinkedHashMap<>();
+        try {
+            dishMapper.selectList(new LambdaQueryWrapper<Dish>().in(Dish::getId, ids))
+                    .forEach(d -> dishMap.put(d.getId(), d));
+        } catch (Exception e) {
+            log.warn("【行为采集】热度榜补菜名失败，仅返回 id: {}", e.toString());
         }
         int rank = 1;
         for (var t : tuples) {
@@ -108,6 +120,13 @@ public class BehaviorService {
             row.put("rank", rank++);
             row.put("dishId", t.getValue());
             row.put("heat", t.getScore() == null ? 0 : t.getScore().longValue());
+            Dish dish = dishMap.get(t.getValue());
+            if (dish != null) {
+                row.put("dishName", dish.getDishName());
+                row.put("price", dish.getPrice());
+                row.put("image", dish.getImage());
+                row.put("shopId", dish.getShopId());
+            }
             list.add(row);
         }
         return list;

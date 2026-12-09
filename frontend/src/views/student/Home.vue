@@ -54,6 +54,36 @@
       </div>
     </section>
 
+    <!-- 实时热度（Flink 30 秒窗口 -> Redis ZSet） -->
+    <section v-if="hotDishes.length" class="panel">
+      <div class="panel-head">
+        <h3>大家都在点 <span class="live-dot">实时</span></h3>
+        <span class="hint">Flink 30 秒窗口统计，30 秒自动刷新</span>
+      </div>
+      <div class="dish-row">
+        <article
+          v-for="(item, i) in hotDishes"
+          :key="String(item.dishId)"
+          class="dish-card"
+          @click="router.push(`/student/dish/${item.dishId}`)"
+        >
+          <div class="dish-thumb">
+            <el-image :src="dishCover(item)" fit="cover" class="thumb-img">
+              <template #error><div class="thumb-placeholder">🍽</div></template>
+            </el-image>
+            <span class="rank-badge" :class="{ top: i < 3 }">{{ i + 1 }}</span>
+          </div>
+          <div class="dish-body">
+            <div class="dish-name">{{ item.dishName || '菜品已下架' }}</div>
+            <div class="dish-meta">
+              <span class="price">¥{{ money(Number(item.price ?? 0)) }}</span>
+              <span class="muted">热度 {{ item.heat }}</span>
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
     <!-- 附近商家 -->
     <section id="shops" class="panel">
       <div class="panel-head">
@@ -110,10 +140,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 
 import { recommend } from '@/api/ai'
+import { flinkHotBehaviors } from '@/api/behavior'
 import type { Dish } from '@/api/dish'
 import { listShops, type Shop } from '@/api/shop'
 import { money } from '@/utils/dict'
@@ -129,6 +160,25 @@ const page = reactive({ pageNum: 1, pageSize: 8, total: 0 })
 
 const recommendDishes = ref<Dish[]>([])
 const recommendReason = ref('')
+
+/** Flink 实时热度榜（30 秒窗口），字段：dishId/dishName/price/image/heat */
+interface HotDish {
+  dishId: string
+  dishName?: string
+  price?: number
+  image?: string | null
+  heat?: number
+}
+const hotDishes = ref<HotDish[]>([])
+let hotTimer: ReturnType<typeof setInterval> | undefined
+
+async function loadFlinkHot() {
+  try {
+    hotDishes.value = (await flinkHotBehaviors(8)) as unknown as HotDish[]
+  } catch {
+    // 热度榜属于可降级内容：Flink/Redis 没起就不显示，不影响首页
+  }
+}
 
 /** 快捷分类：点击后跳到搜索页；keyword 为空则滚到店铺列表 */
 const quickCats = [
@@ -194,6 +244,14 @@ function reload() {
 onMounted(() => {
   loadShops()
   loadRecommend()
+  loadFlinkHot()
+  hotTimer = setInterval(loadFlinkHot, 30_000)
+})
+
+onBeforeUnmount(() => {
+  if (hotTimer) {
+    clearInterval(hotTimer)
+  }
 })
 </script>
 
@@ -321,6 +379,36 @@ onMounted(() => {
 .dish-thumb {
   height: 96px;
   background: #f5f7fa;
+  position: relative;
+}
+/* 实时热度：右上角「实时」小标 + 左上角排名徽标 */
+.live-dot {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: #ff5a1f;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+.rank-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  min-width: 20px;
+  height: 20px;
+  line-height: 20px;
+  text-align: center;
+  border-radius: 10px;
+  background: rgba(31, 35, 41, 0.55);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}
+.rank-badge.top {
+  background: #ff5a1f;
 }
 .thumb-img {
   width: 100%;
