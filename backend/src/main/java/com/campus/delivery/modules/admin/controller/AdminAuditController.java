@@ -2,7 +2,7 @@ package com.campus.delivery.modules.admin.controller;
 
 import com.campus.delivery.common.api.Result;
 import com.campus.delivery.modules.admin.service.AdminAuditService;
-import com.campus.delivery.modules.log.annotation.OpLog;
+import com.campus.delivery.common.annotation.OpLog;
 import com.campus.delivery.security.RequiresRole;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
