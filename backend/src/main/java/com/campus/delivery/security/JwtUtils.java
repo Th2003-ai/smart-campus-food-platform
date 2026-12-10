@@ -23,6 +23,7 @@ public class JwtUtils {
 
     private static final String CLAIM_USERNAME = "username";
     private static final String CLAIM_ROLE = "role";
+    private static final String CLAIM_PORTAL = "portal";
     private static final String CLAIM_NICKNAME = "nickname";
 
     @Value("${campus.jwt.secret}")
@@ -43,6 +44,7 @@ public class JwtUtils {
                 .subject(user.getUserId())
                 .claim(CLAIM_USERNAME, user.getUsername())
                 .claim(CLAIM_ROLE, user.getRole())
+                .claim(CLAIM_PORTAL, user.getPortal())
                 .claim(CLAIM_NICKNAME, user.getNickname())
                 .issuedAt(now)
                 .expiration(expiration)
@@ -62,10 +64,38 @@ public class JwtUtils {
                     claims.getSubject(),
                     claims.get(CLAIM_USERNAME, String.class),
                     claims.get(CLAIM_ROLE, String.class),
+                    claims.get(CLAIM_PORTAL, String.class),
                     claims.get(CLAIM_NICKNAME, String.class));
         } catch (Exception e) {
             log.debug("Token 解析失败: {}", e.getMessage());
             return null;
+        }
+    }
+
+    /**
+     * 取 Token 剩余有效期（秒）。
+     *
+     * <p>用于写黑名单时设置 TTL：Token 自然过期后黑名单条目也应消失，
+     * 否则 Redis 里会堆积大量永远用不到的 key。
+     *
+     * @return 剩余秒数；Token 无效或已过期返回 0
+     */
+    public long getRemainingSeconds(String token) {
+        try {
+            Claims claims = Jwts.parser()
+                    .verifyWith(signKey())
+                    .build()
+                    .parseSignedClaims(token)
+                    .getPayload();
+            Date expiration = claims.getExpiration();
+            if (expiration == null) {
+                return 0L;
+            }
+            long remaining = (expiration.getTime() - System.currentTimeMillis()) / 1000L;
+            return Math.max(remaining, 0L);
+        } catch (Exception e) {
+            log.debug("取 Token 剩余有效期失败: {}", e.getMessage());
+            return 0L;
         }
     }
 

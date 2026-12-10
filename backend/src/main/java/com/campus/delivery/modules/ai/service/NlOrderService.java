@@ -5,6 +5,7 @@ import com.campus.delivery.modules.ai.client.LlmClient;
 import com.campus.delivery.modules.ai.dto.AiChatRequest;
 import com.campus.delivery.modules.ai.dto.AiOrderResponse;
 import com.campus.delivery.modules.ai.prompt.PromptTemplates;
+import com.campus.delivery.modules.ai.support.SseSupport;
 import com.campus.delivery.modules.dish.entity.Dish;
 import com.campus.delivery.modules.dish.service.DishService;
 import com.campus.delivery.modules.user.entity.DietProfile;
@@ -15,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -46,6 +48,9 @@ public class NlOrderService {
     private static final int CANDIDATE_LIMIT = 60;
     private static final int RESULT_LIMIT = 6;
     private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    /** 流式输出里「推荐语」与「JSON」的分隔符 */
+    private static final String JSON_MARKER = "###JSON###";
 
     private final LlmClient llmClient;
     private final PromptTemplates promptTemplates;
@@ -105,6 +110,126 @@ public class NlOrderService {
         }
         response.setDishes(limit(filterAllergens(keywordResult, profile)));
         return response;
+    }
+
+    /**
+     * 流式 AI 点餐：先流式吐出「推荐语」，模型再输出结构化 JSON（用 {@code ###JSON###} 分隔）。
+     *
+     * <p>为什么要分隔：整段 JSON 要 20 秒左右才生成完，直接流式把 JSON 打到界面上毫无意义；
+     * 让学生先看到推荐语（1~3 秒），菜品卡片等 JSON 解析完再一次性补上。
+     *
+     * <p>模型不按格式输出（没有分隔符/JSON 坏掉）时不报错：
+     * 把已流出的文本当回复，菜品退回关键词 + 候选兜底，保证页面一定有结果。
+     */
+    public void streamOrder(String userId, AiChatRequest request, SseEmitter emitter) {
+        DietProfile profile = userService.getOrCreateDietProfile(userId);
+        List<Dish> candidates = dishService.listOnShelfDishes(request.getShopId(), CANDIDATE_LIMIT);
+
+        // 模型没配好或没有候选菜：直接走原逻辑（含降级），一次性把结果发完
+        if (!llmClient.available() || candidates.isEmpty()) {
+            AiOrderResponse direct = parseAndMatch(userId, request);
+            SseSupport.send(emitter, "done", direct);
+            SseSupport.complete(emitter);
+            return;
+        }
+
+        Map<String, String> variables = new HashMap<>(4);
+        variables.put("dietProfile", describeProfile(profile));
+        variables.put("candidates", describeDishes(candidates));
+        variables.put("message", request.getMessage());
+        String[] prompts = promptTemplates.systemAndUser("nl-order", variables);
+
+        StringBuilder raw = new StringBuilder();
+        int[] sentLength = {0};
+        int[] jsonStart = {-1};
+        try {
+            llmClient.chatStream(prompts[0], prompts[1], delta -> {
+                raw.append(delta);
+                if (jsonStart[0] >= 0) {
+                    return; // JSON 段不推给前端
+                }
+                int markerIndex = raw.indexOf(JSON_MARKER);
+                if (markerIndex >= 0) {
+                    jsonStart[0] = markerIndex + JSON_MARKER.length();
+                    if (markerIndex > sentLength[0]) {
+                        SseSupport.delta(emitter, raw.substring(sentLength[0], markerIndex));
+                        sentLength[0] = markerIndex;
+                    }
+                    return;
+                }
+                // 分隔符可能被拆在两次增量之间，先留出分隔符长度
+                int safeEnd = Math.max(0, raw.length() - JSON_MARKER.length());
+                if (safeEnd > sentLength[0]) {
+                    SseSupport.delta(emitter, raw.substring(sentLength[0], safeEnd));
+                    sentLength[0] = safeEnd;
+                }
+            });
+        } catch (BusinessException e) {
+            log.warn("流式点餐失败，降级为关键词检索: {}", e.getMessage());
+            AiOrderResponse direct = parseAndMatch(userId, request);
+            SseSupport.send(emitter, "done", direct);
+            SseSupport.complete(emitter);
+            return;
+        }
+
+        String reply = jsonStart[0] >= 0
+                ? raw.substring(0, raw.indexOf(JSON_MARKER)).trim()
+                : raw.toString().trim();
+        JsonNode json = parseStreamJson(raw, jsonStart[0]);
+
+        AiOrderResponse response = new AiOrderResponse();
+        response.setModelVersion(llmClient.modelVersion());
+        response.setSessionId(request.getSessionId());
+        response.setReply(reply);
+
+        if (json != null) {
+            if (reply.isEmpty()) {
+                response.setReply(json.path("reply").asText(""));
+            }
+            response.setConditions(toMap(json.path("conditions")));
+            List<String> dishIds = new ArrayList<>();
+            for (JsonNode node : json.path("dishIds")) {
+                dishIds.add(node.asText());
+            }
+            List<Dish> matched = filterAllergens(dishService.listByIds(dishIds), profile);
+            if (matched.isEmpty()) {
+                matched = fallbackByCandidates(candidates, profile);
+                if (response.getReply().isEmpty()) {
+                    response.setReply("没有完全符合的菜品，为你推荐几个相近的选择");
+                }
+            }
+            response.setDishes(limit(matched));
+            response.setFallback(false);
+        } else {
+            response.setReply(response.getReply().isEmpty()
+                    ? "AI 理解暂时不可用，已按关键词为你推荐以下菜品" : response.getReply());
+            List<Dish> keywordResult = dishService.searchByKeyword(request.getMessage(), request.getShopId(), RESULT_LIMIT);
+            if (keywordResult.isEmpty()) {
+                keywordResult = fallbackByCandidates(candidates, profile);
+            }
+            response.setDishes(limit(filterAllergens(keywordResult, profile)));
+            response.setFallback(true);
+        }
+
+        SseSupport.send(emitter, "done", response);
+        SseSupport.complete(emitter);
+    }
+
+    /** 解析流式输出里 {@code ###JSON###} 之后的 JSON；解析失败返回 null 走降级 */
+    private JsonNode parseStreamJson(StringBuilder raw, int start) {
+        if (start < 0 || start >= raw.length()) {
+            return null;
+        }
+        String extracted = llmClient.extractJson(raw.substring(start));
+        if (extracted == null) {
+            return null;
+        }
+        try {
+            return MAPPER.readTree(extracted);
+        } catch (Exception e) {
+            log.warn("流式点餐 JSON 解析失败: {}", e.getMessage());
+            return null;
+        }
     }
 
     // ------------------------------------------------------------------

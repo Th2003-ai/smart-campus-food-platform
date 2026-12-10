@@ -24,7 +24,7 @@ CREATE TABLE sys_user (
     id           VARCHAR(32)  NOT NULL COMMENT '用户ID',
     username     VARCHAR(50)  NOT NULL COMMENT '登录账号（学生用学号，商户/骑手用手机号，管理员自定义）',
     password     VARCHAR(100) NOT NULL COMMENT '密码（BCrypt 加盐哈希，禁止明文）',
-    role         VARCHAR(20)  NOT NULL COMMENT '角色：STUDENT/MERCHANT/RIDER/ADMIN',
+    role         VARCHAR(32)  NOT NULL COMMENT '角色编码，引用 sys_role.code（角色是数据，不再写死枚举）',
     nickname     VARCHAR(50)           DEFAULT NULL COMMENT '昵称',
     phone        VARCHAR(20)           DEFAULT NULL COMMENT '手机号（返回前端时脱敏）',
     avatar       VARCHAR(255)          DEFAULT NULL COMMENT '头像URL（对象存储）',
@@ -152,16 +152,57 @@ CREATE TABLE admin (
     UNIQUE KEY uk_user_id (user_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='管理员表';
 
+-- 角色表（RBAC：角色字典，数据驱动，不再写死在代码里）
+CREATE TABLE sys_role (
+    code           VARCHAR(32) NOT NULL COMMENT '角色编码（大写字母/数字/下划线）',
+    name           VARCHAR(50) NOT NULL COMMENT '角色名称',
+    description    VARCHAR(255)         DEFAULT NULL COMMENT '角色说明',
+    sort           INT         NOT NULL DEFAULT 0 COMMENT '排序，越小越靠前',
+    builtin        TINYINT     NOT NULL DEFAULT 0 COMMENT '1=内置角色（四端入口用，不可删除）',
+    status         TINYINT     NOT NULL DEFAULT 1 COMMENT '1启用 0停用（停用后不能登录）',
+    allow_register TINYINT     NOT NULL DEFAULT 0 COMMENT '1=允许自助注册',
+    portal         VARCHAR(20)          DEFAULT NULL COMMENT '所属端：STUDENT/MERCHANT/RIDER/ADMIN，决定可用页面与接口',
+    home_path      VARCHAR(200)         DEFAULT NULL COMMENT '登录后首页路由，如 /admin/dashboard',
+    create_time    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    update_time    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (code)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='角色表（RBAC 角色字典）';
+
 -- 角色权限表（RBAC：角色-权限-数据范围）
 CREATE TABLE sys_role_permission (
     id           VARCHAR(32) NOT NULL COMMENT '主键',
-    role         VARCHAR(20) NOT NULL COMMENT '角色：STUDENT/MERCHANT/RIDER/ADMIN',
+    role         VARCHAR(32) NOT NULL COMMENT '角色编码，引用 sys_role.code（角色是数据）',
     permission   VARCHAR(64) NOT NULL COMMENT '权限标识，如 order:read / dish:write',
     data_scope   VARCHAR(32) NOT NULL DEFAULT 'SELF' COMMENT '数据范围：ALL全部 / SHOP本店 / SELF本人',
     create_time  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     PRIMARY KEY (id),
     UNIQUE KEY uk_role_permission (role, permission)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='角色权限表（权限数据缓存到 Redis）';
+
+-- 用户个人权限覆盖表（仿禅道「角色 + 个人」两层，DENY 优先；增量脚本见 upgrade-2026-11-30-user-permission.sql）
+CREATE TABLE sys_user_permission (
+    id          VARCHAR(32) NOT NULL COMMENT '主键',
+    user_id     VARCHAR(32) NOT NULL COMMENT '用户ID（sys_user.id）',
+    permission  VARCHAR(64) NOT NULL COMMENT '权限码',
+    effect      VARCHAR(8)  NOT NULL DEFAULT 'ALLOW' COMMENT 'ALLOW 额外授权 / DENY 单独禁用',
+    create_time DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_user_perm (user_id, permission),
+    KEY idx_user (user_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='用户个人权限覆盖表';
+
+-- 用户-角色关联（多对多）：一个用户可有多个角色，权限取并集；primary_flag=1 决定登录端
+CREATE TABLE sys_user_role (
+    id           VARCHAR(32) NOT NULL COMMENT '主键',
+    user_id      VARCHAR(32) NOT NULL COMMENT '用户ID（sys_user.id）',
+    role_code    VARCHAR(32) NOT NULL COMMENT '角色编码（sys_role.code）',
+    primary_flag TINYINT     NOT NULL DEFAULT 0 COMMENT '是否主角色：1是（决定登录端）',
+    create_time  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_user_role (user_id, role_code),
+    KEY idx_user (user_id),
+    KEY idx_role (role_code)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='用户角色关联表（多对多）';
 
 -- =====================================================================
 -- 二、商品与经营域（主责：成员2）
@@ -204,7 +245,8 @@ CREATE TABLE shop (
     PRIMARY KEY (id),
     KEY idx_merchant_id (merchant_id),
     KEY idx_category_id (category_id),
-    KEY idx_business_status (business_status)
+    KEY idx_business_status (business_status),
+    FULLTEXT KEY ft_shop_search (shop_name, description) WITH PARSER ngram
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='店铺表';
 
 -- 菜品分类表（店铺内分类：热销、主食、小吃、饮品等）
@@ -231,6 +273,7 @@ CREATE TABLE dish (
     description    VARCHAR(500)         DEFAULT NULL COMMENT '菜品描述（AI 语义匹配的依据）',
     tags           VARCHAR(200)         DEFAULT NULL COMMENT '菜品标签，逗号分隔，如"清淡,低脂,不辣"',
     ingredients    VARCHAR(255)         DEFAULT NULL COMMENT '主要食材，逗号分隔（过敏原过滤依据）',
+    cfn_class      VARCHAR(3)           DEFAULT NULL COMMENT 'ChineseFoodNet 208 类编号（拍照识菜联动用）；NULL=不在识别范围',
     stock          INT         NOT NULL DEFAULT 0 COMMENT '库存数量（>=0，不可为负）',
     status         TINYINT     NOT NULL DEFAULT 1 COMMENT '上下架状态：0下架 1上架',
     monthly_sales  INT         NOT NULL DEFAULT 0 COMMENT '月销量（近30天）',
@@ -241,7 +284,9 @@ CREATE TABLE dish (
     PRIMARY KEY (id),
     KEY idx_shop_id (shop_id),
     KEY idx_category_id (category_id),
-    KEY idx_status (status)
+    KEY idx_status (status),
+    KEY idx_cfn_class (cfn_class),
+    FULLTEXT KEY ft_dish_search (dish_name, tags, description, ingredients) WITH PARSER ngram
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='菜品表';
 
 -- 菜品规格表（大小份、辣度等）
@@ -359,6 +404,7 @@ CREATE TABLE orders (
     receiver_phone VARCHAR(20)          DEFAULT NULL COMMENT '收货电话',
     address        VARCHAR(255)         DEFAULT NULL COMMENT '收货地址',
     remark         VARCHAR(255)         DEFAULT NULL COMMENT '学生备注（忌口等）',
+    request_id     VARCHAR(64)          DEFAULT NULL COMMENT '客户端请求号（下单幂等键，同一用户+同一请求号只允许一单）',
     pickup_code    VARCHAR(6)           DEFAULT NULL COMMENT '取餐码（商户出餐时生成，000000-999999）',
     cancel_reason  VARCHAR(255)         DEFAULT NULL COMMENT '取消/拒单原因',
     expect_time    DATETIME             DEFAULT NULL COMMENT '预计送达时间（AI 估算）',
@@ -368,6 +414,7 @@ CREATE TABLE orders (
     update_time    DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (id),
     UNIQUE KEY uk_order_no (order_no),
+    UNIQUE KEY uk_user_request (user_id, request_id),
     KEY idx_user_status (user_id, order_status),
     KEY idx_shop_status (shop_id, order_status),
     KEY idx_rider_status (rider_id, order_status),
@@ -501,6 +548,51 @@ CREATE TABLE ai_chat_message (
     KEY idx_session_id (session_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='AI 对话消息表';
 
+-- 订单实时聊天消息表（学生/商户/骑手围绕一笔订单沟通；增量脚本见 chat_message.sql）
+CREATE TABLE chat_message (
+    id           VARCHAR(32)  NOT NULL COMMENT '消息ID',
+    order_id     VARCHAR(64)  NOT NULL COMMENT '会话ID：订单ID，或客服 SUPPORT:{userId}',
+    from_user_id VARCHAR(32)  NOT NULL COMMENT '发送人ID',
+    from_role    VARCHAR(20)  NOT NULL COMMENT '发送人角色：STUDENT/MERCHANT/RIDER/ADMIN',
+    msg_type     TINYINT      NOT NULL DEFAULT 1 COMMENT '消息类型：1文本 2图片',
+    recalled     TINYINT      NOT NULL DEFAULT 0 COMMENT '是否撤回：0否 1是',
+    content      VARCHAR(500) NOT NULL COMMENT '消息内容；图片消息存文件ID',
+    create_time  DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '发送时间',
+    PRIMARY KEY (id),
+    KEY idx_order_time (order_id, create_time)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='订单实时聊天消息表';
+
+-- 聊天已读位点（未读数 = 会话中晚于 last_read_time 且非本人发送的消息数）
+CREATE TABLE chat_read (
+    id             VARCHAR(32) NOT NULL COMMENT '主键',
+    user_id        VARCHAR(32) NOT NULL COMMENT '用户ID',
+    room_id        VARCHAR(64) NOT NULL COMMENT '会话ID：订单ID 或 SUPPORT:{userId}',
+    last_read_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) COMMENT '最后已读时间',
+    update_time    DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3) COMMENT '更新时间',
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_user_room (user_id, room_id),
+    KEY idx_room (room_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='聊天已读位点表';
+
+-- 客服会话分配（转接）
+CREATE TABLE chat_session (
+    room_id     VARCHAR(64) NOT NULL COMMENT '客服会话ID',
+    assignee_id VARCHAR(32)          DEFAULT NULL COMMENT '当前负责人（管理员ID）',
+    status      TINYINT     NOT NULL DEFAULT 0 COMMENT '0进行中 1已结束',
+    update_time DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (room_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='客服会话分配表';
+
+-- 客服满意度评价
+CREATE TABLE chat_satisfaction (
+    room_id     VARCHAR(64)  NOT NULL COMMENT '客服会话ID',
+    user_id     VARCHAR(32)  NOT NULL COMMENT '评价人',
+    score       TINYINT      NOT NULL COMMENT '1-5 星',
+    comment     VARCHAR(255)          DEFAULT NULL COMMENT '评价内容',
+    create_time DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (room_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='客服满意度评价表';
+
 -- 客服知识库表
 CREATE TABLE knowledge_base (
     id           VARCHAR(32) NOT NULL COMMENT '知识ID',
@@ -513,7 +605,8 @@ CREATE TABLE knowledge_base (
     create_time  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     update_time  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (id),
-    KEY idx_category (category)
+    KEY idx_category (category),
+    FULLTEXT KEY ft_kb_search (question, keywords, answer) WITH PARSER ngram
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='客服知识库表';
 
 -- 客服工单表（AI 无法回答时转人工）
@@ -621,6 +714,25 @@ CREATE TABLE banner (
     PRIMARY KEY (id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='首页轮播图表';
 
+-- 系统菜单权限表（树形结构：parent_id 自引用，目录→菜单→按钮 三层。任务2：树形数据结构可视化）
+CREATE TABLE sys_menu (
+    id           VARCHAR(32) NOT NULL COMMENT '菜单ID',
+    parent_id    VARCHAR(32) NOT NULL DEFAULT '0' COMMENT '父菜单ID，0表示根节点',
+    menu_name    VARCHAR(50) NOT NULL COMMENT '菜单名称',
+    menu_type    TINYINT     NOT NULL DEFAULT 1 COMMENT '节点类型：0目录 1菜单 2按钮',
+    path         VARCHAR(200)         DEFAULT NULL COMMENT '前端路由地址',
+    component    VARCHAR(255)         DEFAULT NULL COMMENT '前端组件路径',
+    perms        VARCHAR(100)         DEFAULT NULL COMMENT '权限标识，如 admin:audit:pass',
+    icon         VARCHAR(50)          DEFAULT NULL COMMENT '图标（Element Plus 图标名）',
+    sort         INT         NOT NULL DEFAULT 0 COMMENT '排序值，越小越靠前',
+    visible      TINYINT     NOT NULL DEFAULT 1 COMMENT '是否显示：0隐藏 1显示',
+    status       TINYINT     NOT NULL DEFAULT 1 COMMENT '状态：0停用 1启用',
+    create_time  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+    update_time  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+    PRIMARY KEY (id),
+    KEY idx_parent_id (parent_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='系统菜单权限表（树形结构）';
+
 -- =====================================================================
--- 建表完成：共 35 张表
+-- 建表完成：共 36 张表
 -- =====================================================================

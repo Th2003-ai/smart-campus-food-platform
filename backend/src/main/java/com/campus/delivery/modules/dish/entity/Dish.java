@@ -40,6 +40,13 @@ public class Dish implements Serializable {
     /** 主要食材，逗号分隔，过敏原过滤依据 */
     private String ingredients;
 
+    /**
+     * ChineseFoodNet 208 类编号（3 位，如 "071"），用于「拍照识菜 → 下单」精确匹配。
+     *
+     * <p>为 {@code null} 表示该菜品不在模型识别范围内，只能手动点选。
+     */
+    private String cfnClass;
+
     /** 库存，不可为负 */
     private Integer stock;
 

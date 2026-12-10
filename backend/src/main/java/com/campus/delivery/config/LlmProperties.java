@@ -40,4 +40,13 @@ public class LlmProperties {
 
     /** 多轮对话上下文保留轮数（滑动窗口） */
     private Integer contextRounds = 6;
+
+    /**
+     * 是否开启「思考模式」（仅部分模型支持，如 qwen3.x）。
+     *
+     * <p>null 表示不传该参数（走模型默认）。客服/点餐这类任务不需要推理，
+     * 关闭后实测延迟从 3.9 秒降到 1.3 秒、Token 从 212 降到 38。
+     * 换个不支持该参数的模型时，把它改回 null 即可，不会报 400。
+     */
+    private Boolean thinking;
 }

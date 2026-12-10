@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -14,10 +15,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.client.RestTemplate;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * 大模型统一客户端。主责：成员1（点餐/搜索/推荐）与成员3（客服）。
@@ -72,13 +77,7 @@ public class LlmClient {
             throw new BusinessException(60001, "大模型能力未启用或未配置 API Key");
         }
 
-        Map<String, Object> body = new HashMap<>(8);
-        body.put("model", properties.getModel());
-        body.put("temperature", properties.getTemperature());
-        body.put("max_tokens", properties.getMaxTokens());
-        body.put("messages", List.of(
-                Map.of("role", "system", "content", systemPrompt),
-                Map.of("role", "user", "content", userPrompt)));
+        Map<String, Object> body = baseBody(systemPrompt, userPrompt);
 
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
@@ -90,6 +89,67 @@ public class LlmClient {
             return extractContent(response.getBody());
         } catch (Exception e) {
             log.error("大模型调用失败: provider={}, model={}", properties.getProvider(), properties.getModel(), e);
+            throw new BusinessException(60002, "AI 服务暂时不可用，请稍后重试");
+        }
+    }
+
+    /**
+     * 流式对话：模型每吐出一段文本就回调一次 {@code onDelta}。
+     *
+     * <p>用于「打字机」体验：AI 点餐与智能客服的首字延迟只有 1~3 秒，
+     * 不必等整段生成完（点餐实测整段要 20 秒以上）才返回给前端。
+     *
+     * <p>实现要点：请求体加 {@code "stream": true}，上游返回 SSE 文本流，
+     * 逐行解析 {@code data: {...}} 中的 {@code choices[0].delta.content}。
+     * 上游报错或网络中断时抛业务异常，由调用方决定降级。
+     */
+    public void chatStream(String systemPrompt, String userPrompt, Consumer<String> onDelta) {
+        if (!available()) {
+            throw new BusinessException(60001, "大模型能力未启用或未配置 API Key");
+        }
+
+        Map<String, Object> body = baseBody(systemPrompt, userPrompt);
+        body.put("stream", true);
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.setBearerAuth(properties.getApiKey());
+
+        try {
+            restTemplate.execute(properties.getApiUrl(), HttpMethod.POST,
+                    request -> {
+                        request.getHeaders().addAll(headers);
+                        request.getBody().write(MAPPER.writeValueAsBytes(body));
+                    },
+                    response -> {
+                        int status = response.getStatusCode().value();
+                        if (status < 200 || status >= 300) {
+                            throw new BusinessException(60002, "AI 服务返回异常状态：" + status);
+                        }
+                        try (BufferedReader reader = new BufferedReader(
+                                new InputStreamReader(response.getBody(), StandardCharsets.UTF_8))) {
+                            String line;
+                            while ((line = reader.readLine()) != null) {
+                                if (!line.startsWith("data:")) {
+                                    continue;
+                                }
+                                String payload = line.substring(5).trim();
+                                if (payload.isEmpty() || "[DONE]".equals(payload)) {
+                                    continue;
+                                }
+                                JsonNode root = MAPPER.readTree(payload);
+                                JsonNode content = root.path("choices").path(0).path("delta").path("content");
+                                if (content.isTextual() && !content.asText().isEmpty()) {
+                                    onDelta.accept(content.asText());
+                                }
+                            }
+                        }
+                        return null;
+                    });
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            log.error("大模型流式调用失败: provider={}, model={}", properties.getProvider(), properties.getModel(), e);
             throw new BusinessException(60002, "AI 服务暂时不可用，请稍后重试");
         }
     }
@@ -113,6 +173,22 @@ public class LlmClient {
             log.warn("模型返回 JSON 解析失败，进入降级逻辑: {}", e.getMessage());
             return null;
         }
+    }
+
+    /** 组请求体：模型、温度、Token 上限、思考开关、messages */
+    private Map<String, Object> baseBody(String systemPrompt, String userPrompt) {
+        Map<String, Object> body = new HashMap<>(10);
+        body.put("model", properties.getModel());
+        body.put("temperature", properties.getTemperature());
+        body.put("max_tokens", properties.getMaxTokens());
+        // 只有显式配置了才传：不支持该参数的模型传了会 400
+        if (properties.getThinking() != null) {
+            body.put("enable_thinking", properties.getThinking());
+        }
+        body.put("messages", List.of(
+                Map.of("role", "system", "content", systemPrompt),
+                Map.of("role", "user", "content", userPrompt)));
+        return body;
     }
 
     // ------------------------------------------------------------------

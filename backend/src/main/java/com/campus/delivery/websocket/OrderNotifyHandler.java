@@ -1,5 +1,9 @@
 package com.campus.delivery.websocket;
 
+import com.campus.delivery.common.exception.BusinessException;
+import com.campus.delivery.modules.chat.entity.ChatMessage;
+import com.campus.delivery.modules.chat.service.ChatService;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -30,6 +34,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Slf4j
 @Component
+@lombok.RequiredArgsConstructor
 public class OrderNotifyHandler extends TextWebSocketHandler {
 
     /** userId -> 该用户的全部连接（同一账号可能多端登录） */
@@ -38,8 +43,14 @@ public class OrderNotifyHandler extends TextWebSocketHandler {
     /** role -> 该角色的全部连接（用于骑手大厅广播） */
     private static final Map<String, Set<WebSocketSession>> ROLE_SESSIONS = new ConcurrentHashMap<>();
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    /** LocalDateTime 需要 JavaTime 模块，否则聊天消息序列化会抛 InvalidDefinitionException */
+    private static final ObjectMapper MAPPER = new ObjectMapper()
+            .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+            .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
 
+    private final com.campus.delivery.modules.delivery.service.RiderOnlineService riderOnlineService;
+
+    private final ChatService chatService;
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         String userId = attr(session, "userId");
@@ -50,27 +61,111 @@ public class OrderNotifyHandler extends TextWebSocketHandler {
         }
         USER_SESSIONS.computeIfAbsent(userId, k -> ConcurrentHashMap.newKeySet()).add(session);
         ROLE_SESSIONS.computeIfAbsent(role, k -> ConcurrentHashMap.newKeySet()).add(session);
+        // 骑手连接建立即在 Redis 打上在线标记（TTL 即离线判定窗口）
+        if ("RIDER".equalsIgnoreCase(role)) {
+            riderOnlineService.markOnlineByUserId(userId);
+        }
         log.info("WebSocket 连接建立: userId={}, role={}, 在线连接数={}", userId, role, USER_SESSIONS.size());
     }
 
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
+        updateRiderOnlineOnClose(session);
         removeSession(session);
         log.info("WebSocket 连接关闭: sessionId={}, status={}", session.getId(), status);
     }
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) {
-        // 客户端心跳：回复 pong，用于前端探活与后端在线状态维护
-        if ("ping".equals(message.getPayload())) {
+        String payload = message.getPayload();
+        // 客户端心跳：回复 pong，并用心跳续期骑手在线状态
+        if ("ping".equals(payload)) {
+            String userId = attr(session, "userId");
+            String role = attr(session, "role");
+            if ("RIDER".equalsIgnoreCase(role) && userId != null) {
+                riderOnlineService.markOnlineByUserId(userId);
+            }
             sendText(session, "{\"type\":\"PONG\"}");
+            return;
+        }
+        if (payload.startsWith("{")) {
+            handleChatMessage(session, payload);
+        }
+    }
+
+    /**
+     * 订单聊天帧：{@code {"type":"CHAT","orderId":"...","content":"..."}}。
+     *
+     * <p>落库后广播给订单三方（学生、商户、骑手），发送人也会收到自己的消息，
+     * 前端据此渲染回执，不需要本地先插一条再等服务器。
+     */
+    private void handleChatMessage(WebSocketSession session, String payload) {
+        String userId = attr(session, "userId");
+        String role = attr(session, "role");
+        if (userId == null) {
+            return;
+        }
+        try {
+            JsonNode node = MAPPER.readTree(payload);
+            if (!"CHAT".equals(node.path("type").asText())) {
+                return;
+            }
+            String orderId = node.path("orderId").asText("");
+            String content = node.path("content").asText("");
+            int msgType = node.path("msgType").asInt(1);
+            ChatMessage saved = chatService.send(orderId, userId, role, content, msgType);
+            pushChat(orderId, saved);
+        } catch (BusinessException e) {
+            sendText(session, buildPayload("CHAT_ERROR", Map.of("message", e.getMessage())));
+        } catch (Exception e) {
+            log.warn("聊天消息处理失败: userId={}, err={}", userId, e.getMessage());
+            sendText(session, buildPayload("CHAT_ERROR", Map.of("message", "消息发送失败")));
+        }
+    }
+
+    /** 把一条聊天消息推给会话各方（REST 入口，如转接的系统消息） */
+    public void pushChat(String roomId, ChatMessage message) {
+        if (chatService.isSupportRoom(roomId)) {
+            String owner = chatService.supportOwner(roomId);
+            if (owner != null) {
+                sendToUser(owner, "CHAT", message);
+            }
+            broadcastToRole("ADMIN", "CHAT", message);
+        } else {
+            chatService.participantList(roomId).forEach(pid -> sendToUser(pid, "CHAT", message));
+        }
+    }
+
+    /** 通知会话各方：某条消息被撤回 */
+    public void pushRecall(String roomId, String messageId) {
+        Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("roomId", roomId);
+        data.put("messageId", messageId);
+        if (chatService.isSupportRoom(roomId)) {
+            String owner = chatService.supportOwner(roomId);
+            if (owner != null) {
+                sendToUser(owner, "CHAT_RECALL", data);
+            }
+            broadcastToRole("ADMIN", "CHAT_RECALL", data);
+        } else {
+            chatService.participantList(roomId).forEach(pid -> sendToUser(pid, "CHAT_RECALL", data));
         }
     }
 
     @Override
     public void handleTransportError(WebSocketSession session, Throwable exception) {
         log.warn("WebSocket 传输异常: sessionId={}, msg={}", session.getId(), exception.getMessage());
+        updateRiderOnlineOnClose(session);
         removeSession(session);
+    }
+
+    /** 断线时清除骑手在线标记，避免「已离线仍显示在线」 */
+    private void updateRiderOnlineOnClose(WebSocketSession session) {
+        String userId = attr(session, "userId");
+        String role = attr(session, "role");
+        if ("RIDER".equalsIgnoreCase(role) && userId != null) {
+            riderOnlineService.markOfflineByUserId(userId);
+        }
     }
 
     // ------------------------------------------------------------------

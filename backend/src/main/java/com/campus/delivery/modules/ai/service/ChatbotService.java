@@ -2,12 +2,14 @@ package com.campus.delivery.modules.ai.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.campus.delivery.common.constant.RedisKeys;
+import com.campus.delivery.common.exception.BusinessException;
 import com.campus.delivery.modules.admin.service.TicketService;
 import com.campus.delivery.modules.ai.client.LlmClient;
 import com.campus.delivery.modules.ai.dto.AiChatRequest;
 import com.campus.delivery.modules.ai.entity.KnowledgeBase;
 import com.campus.delivery.modules.ai.mapper.KnowledgeBaseMapper;
 import com.campus.delivery.modules.ai.prompt.PromptTemplates;
+import com.campus.delivery.modules.ai.support.SseSupport;
 import com.campus.delivery.modules.order.entity.Order;
 import com.campus.delivery.modules.order.service.OrderService;
 import lombok.RequiredArgsConstructor;
@@ -15,6 +17,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -44,6 +47,9 @@ public class ChatbotService {
     private static final int ORDER_CONTEXT_LIMIT = 3;
     private static final long CONTEXT_TTL_MINUTES = 60L;
 
+    /** 转人工标记：出现即建工单，返回前端前要剥掉 */
+    private static final String TICKET_MARKER = "[NEED_TICKET]";
+
     /** 订单相关问题关键词，命中时携带订单数据 */
     private static final List<String> ORDER_KEYWORDS =
             List.of("订单", "我的单", "送到", "多久", "配送", "取餐", "退款", "取消", "骑手", "出餐");
@@ -54,6 +60,8 @@ public class ChatbotService {
     private final OrderService orderService;
     private final TicketService ticketService;
     private final RedisTemplate<String, Object> redisTemplate;
+    /** ES 知识库检索（不可用时回退 MySQL） */
+    private final com.campus.delivery.modules.search.service.EsSearchService esSearchService;
 
     /** 多轮对话问答 */
     public Map<String, Object> chat(String userId, AiChatRequest request) {
@@ -63,7 +71,7 @@ public class ChatbotService {
         String question = request.getMessage();
 
         List<String> history = loadContext(sessionId);
-        List<KnowledgeBase> knowledge = knowledgeBaseMapper.searchByKeyword(shortKeyword(question), KNOWLEDGE_LIMIT);
+        List<KnowledgeBase> knowledge = searchKnowledge(shortKeyword(question));
         String orderContext = buildOrderContext(userId, question);
 
         Map<String, Object> result = new HashMap<>(8);
@@ -107,6 +115,95 @@ public class ChatbotService {
         result.put("needTicket", needTicket);
         result.put("knowledge", knowledge.stream().map(KnowledgeBase::getQuestion).toList());
         return result;
+    }
+
+    /**
+     * 流式客服：模型每吐一段就推一段，前端可以边收边显示（打字机效果）。
+     *
+     * <p>与非流式 {@link #chat} 的差别只在传输方式：
+     * <ul>
+     *   <li>增量文本通过 {@code delta} 事件推送；</li>
+     *   <li>收尾时用 {@code done} 事件补 sessionId / needTicket / knowledge，前端据此渲染提示；</li>
+     *   <li>{@code [NEED_TICKET]} 标记可能被拆在多个增量里，所以末尾留出标记长度再推送，
+     *       最后统一剥离，不会把标记漏给学生。</li>
+     * </ul>
+     */
+    public void streamChat(String userId, AiChatRequest request, SseEmitter emitter) {
+        String sessionId = StringUtils.hasText(request.getSessionId())
+                ? request.getSessionId()
+                : UUID.randomUUID().toString().replace("-", "");
+        String question = request.getMessage();
+
+        List<KnowledgeBase> knowledge = searchKnowledge(shortKeyword(question));
+        String orderContext = buildOrderContext(userId, question);
+
+        Map<String, Object> done = new HashMap<>(8);
+        done.put("sessionId", sessionId);
+        done.put("modelVersion", llmClient.modelVersion());
+        done.put("knowledge", knowledge.stream().map(KnowledgeBase::getQuestion).toList());
+
+        // 模型不可用：直接把知识库答案当作流式内容发出去，前端无需区分
+        if (!llmClient.available()) {
+            sendKnowledgeFallback(emitter, userId, sessionId, question, knowledge, done);
+            return;
+        }
+
+        Map<String, String> variables = new HashMap<>(6);
+        variables.put("knowledge", describeKnowledge(knowledge));
+        variables.put("orderContext", orderContext);
+        variables.put("history", String.join("\n", loadContext(sessionId)));
+        variables.put("message", question);
+        String[] prompts = promptTemplates.systemAndUser("chatbot", variables);
+
+        StringBuilder raw = new StringBuilder();
+        int[] sentLength = {0};
+        try {
+            llmClient.chatStream(prompts[0], prompts[1], delta -> {
+                raw.append(delta);
+                // 留出标记长度，避免 [NEED_TICKET] 被拆成两段推到前端
+                int safeEnd = Math.max(0, raw.length() - TICKET_MARKER.length());
+                if (safeEnd > sentLength[0]) {
+                    SseSupport.delta(emitter, raw.substring(sentLength[0], safeEnd));
+                    sentLength[0] = safeEnd;
+                }
+            });
+        } catch (BusinessException e) {
+            log.warn("流式客服失败，降级为知识库回答: {}", e.getMessage());
+            sendKnowledgeFallback(emitter, userId, sessionId, question, knowledge, done);
+            return;
+        }
+
+        // 收尾：把剩余文本（剥掉标记）补发出去
+        SseSupport.delta(emitter, raw.substring(sentLength[0]).replace(TICKET_MARKER, ""));
+
+        String answer = raw.toString().replace(TICKET_MARKER, "").trim();
+        boolean needTicket = raw.indexOf(TICKET_MARKER) >= 0;
+        if (needTicket) {
+            createTicket(userId, sessionId, question, null);
+        }
+        appendContext(sessionId, question, answer);
+
+        done.put("needTicket", needTicket);
+        done.put("fallback", false);
+        SseSupport.send(emitter, "done", done);
+        SseSupport.complete(emitter);
+    }
+
+    /** 模型不可用时的兜底：知识库有答案就用知识库，否则建工单提示转人工 */
+    private void sendKnowledgeFallback(SseEmitter emitter, String userId, String sessionId, String question,
+                                       List<KnowledgeBase> knowledge, Map<String, Object> done) {
+        boolean needTicket = knowledge.isEmpty();
+        String answer = needTicket
+                ? "抱歉，客服暂时无法回答该问题，已为你转人工处理。"
+                : knowledge.get(0).getAnswer();
+        SseSupport.delta(emitter, answer);
+        if (needTicket) {
+            createTicket(userId, sessionId, question, null);
+        }
+        done.put("needTicket", needTicket);
+        done.put("fallback", true);
+        SseSupport.send(emitter, "done", done);
+        SseSupport.complete(emitter);
     }
 
     // ------------------------------------------------------------------
@@ -163,6 +260,33 @@ public class ChatbotService {
         return cleaned.length() <= 10 ? cleaned : cleaned.substring(0, 10);
     }
 
+    /** 知识库召回：优先全文索引，单字或索引不可用时回退 LIKE */
+    private List<KnowledgeBase> searchKnowledge(String keyword) {
+        if (!StringUtils.hasText(keyword)) {
+            return List.of();
+        }
+        String kw = keyword.trim();
+        // 1) 优先 ES
+        if (esSearchService.enabled()) {
+            List<KnowledgeBase> esHits = esSearchService.searchKnowledge(kw, KNOWLEDGE_LIMIT);
+            if (!esHits.isEmpty()) {
+                return esHits;
+            }
+        }
+        // 2) ES 关闭/无结果 → MySQL 全文索引
+        if (kw.length() >= 2) {
+            try {
+                List<KnowledgeBase> hits = knowledgeBaseMapper.searchFulltext(kw, KNOWLEDGE_LIMIT);
+                if (!hits.isEmpty()) {
+                    return hits;
+                }
+            } catch (Exception e) {
+                log.warn("知识库全文检索失败，回退 LIKE: keyword={}, err={}", kw, e.getMessage());
+            }
+        }
+        return knowledgeBaseMapper.searchByKeyword(kw, KNOWLEDGE_LIMIT);
+    }
+
     private void createTicket(String userId, String sessionId, String question, String orderId) {
         try {
             ticketService.createFromChat(userId, sessionId, orderId, question);
@@ -173,6 +297,15 @@ public class ChatbotService {
 
     // ------------------------------------------------------------------
     // 上下文（Redis 滑动窗口）
+    // ------------------------------------------------------------------
+
+    // ------------------------------------------------------------------
+    // 场景 6（PPT 第 13 页）：客服多轮对话上下文
+    //   结构：String(JSON 数组) —— ai:chat:context:{sessionId}
+    //         逻辑上是「滑动窗口」，只保留最近 N 轮；注意 Redis 里存的是序列化字符串，
+    //         不是 Redis 原生 List，所以不能用 LRANGE 分片读。
+    //   过期：60 分钟（会话过期就重开，丢了也不影响业务）
+    //   为什么放 Redis：对话状态不属于「绝不能丢」的数据，放内存库 + TTL 最省事
     // ------------------------------------------------------------------
 
     @SuppressWarnings("unchecked")

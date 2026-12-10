@@ -10,6 +10,9 @@ import java.io.Serializable;
 @Data
 public class CreateOrderRequest implements Serializable {
 
+    /** 要结算的店铺；购物车可含多家店时按店铺分别结算 */
+    private String shopId;
+
     /** 收货地址ID；宿舍楼下自取时可空 */
     private String addressId;
 

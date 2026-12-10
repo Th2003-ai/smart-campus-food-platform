@@ -21,6 +21,8 @@ const SUCCESS_CODE = 200
 const UNAUTHORIZED_CODE = 401
 export const TOKEN_KEY = 'campus_token'
 export const ROLE_KEY = 'campus_role'
+/** 当前角色的权限码（登录时由后端下发，前端据此显示/隐藏按钮） */
+export const PERMS_KEY = 'campus_perms'
 
 const service: AxiosInstance = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL || '/api',
@@ -62,14 +64,15 @@ service.interceptors.response.use(
 function handleUnauthorized() {
   localStorage.removeItem(TOKEN_KEY)
   localStorage.removeItem(ROLE_KEY)
+  localStorage.removeItem(PERMS_KEY)
   ElMessage.warning('登录已过期，请重新登录')
   const redirect = encodeURIComponent(window.location.hash.replace(/^#/, '') || '/')
   window.location.hash = `/login?redirect=${redirect}`
 }
 
-/** GET：返回值直接是后端 Result.data */
-export function get<T>(url: string, params?: Record<string, unknown>): Promise<T> {
-  return service.get(url, { params }) as unknown as Promise<T>
+/** GET：返回值直接是后端 Result.data；config 可用于单独设置超时等 */
+export function get<T>(url: string, params?: Record<string, unknown>, config?: AxiosRequestConfig): Promise<T> {
+  return service.get(url, { ...config, params }) as unknown as Promise<T>
 }
 
 export function post<T>(url: string, data?: unknown, config?: AxiosRequestConfig): Promise<T> {

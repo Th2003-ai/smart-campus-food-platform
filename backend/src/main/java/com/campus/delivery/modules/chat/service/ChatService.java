@@ -1,0 +1,530 @@
+package com.campus.delivery.modules.chat.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.campus.delivery.common.api.ResultCode;
+import com.campus.delivery.common.exception.BusinessException;
+import com.campus.delivery.modules.chat.entity.ChatMessage;
+import com.campus.delivery.modules.chat.entity.ChatRead;
+import com.campus.delivery.modules.chat.entity.ChatSatisfaction;
+import com.campus.delivery.modules.chat.entity.ChatSession;
+import com.campus.delivery.modules.chat.mapper.ChatMessageMapper;
+import com.campus.delivery.modules.chat.mapper.ChatReadMapper;
+import com.campus.delivery.modules.chat.mapper.ChatSatisfactionMapper;
+import com.campus.delivery.modules.chat.mapper.ChatSessionMapper;
+import com.campus.delivery.modules.order.entity.Order;
+import com.campus.delivery.modules.order.mapper.OrderMapper;
+import com.campus.delivery.modules.delivery.entity.Rider;
+import com.campus.delivery.modules.delivery.mapper.RiderMapper;
+import com.campus.delivery.modules.shop.entity.Merchant;
+import com.campus.delivery.modules.shop.mapper.MerchantMapper;
+import com.campus.delivery.modules.shop.entity.Shop;
+import com.campus.delivery.modules.shop.mapper.ShopMapper;
+import com.campus.delivery.modules.user.entity.SysUser;
+import com.campus.delivery.modules.user.mapper.SysUserMapper;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 订单实时聊天服务。
+ *
+ * <p>一条订单就是一个聊天室，参与者是三方：下单学生、店铺商户、接单骑手。
+ * 消息落库（{@code chat_message}），实时投递走 WebSocket，历史消息用于断线补齐。
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ChatService {
+
+    /** 单条消息最大长度 */
+    private static final int MAX_CONTENT_LENGTH = 500;
+
+    /** 一次拉取的历史条数上限 */
+    private static final int HISTORY_LIMIT = 100;
+
+    /** 客服会话房间前缀：SUPPORT:{userId}（用户与客服一对一） */
+    private static final String SUPPORT_PREFIX = "SUPPORT:";
+
+    private final ChatMessageMapper chatMessageMapper;
+    private final ChatReadMapper chatReadMapper;
+    private final ChatSessionMapper chatSessionMapper;
+    private final ChatSatisfactionMapper chatSatisfactionMapper;
+    private final OrderMapper orderMapper;
+    private final ShopMapper shopMapper;
+    private final MerchantMapper merchantMapper;
+    private final RiderMapper riderMapper;
+    private final SysUserMapper sysUserMapper;
+
+    // ============================ 客服会话 ============================
+
+    /** 是否客服房间 */
+    public boolean isSupportRoom(String roomId) {
+        return roomId != null && roomId.startsWith(SUPPORT_PREFIX);
+    }
+
+    /** 客服会话房间 ID */
+    public String supportRoomId(String userId) {
+        if (!StringUtils.hasText(userId)) {
+            throw new BusinessException(ResultCode.PARAM_ERROR);
+        }
+        return SUPPORT_PREFIX + userId;
+    }
+
+    /** 客服会话信息：房间ID + 我的评价 */
+    public Map<String, Object> supportInfo(String userId) {
+        String roomId = supportRoomId(userId);
+        ChatSatisfaction rating = chatSatisfactionMapper.selectById(roomId);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("roomId", roomId);
+        result.put("score", rating == null ? null : rating.getScore());
+        result.put("comment", rating == null ? null : rating.getComment());
+        return result;
+    }
+
+    /** 客服房间对应的用户ID */
+    public String supportOwner(String roomId) {
+        return isSupportRoom(roomId) ? roomId.substring(SUPPORT_PREFIX.length()) : null;
+    }
+
+    /**
+     * 管理员端：客服会话列表（按最后一条消息倒序）。
+     *
+     * <p>只返回有消息的会话，避免把全部用户都列出来。
+     */
+    public List<Map<String, Object>> supportRooms() {
+        List<ChatMessage> rows = chatMessageMapper.selectList(Wrappers.<ChatMessage>lambdaQuery()
+                .likeRight(ChatMessage::getOrderId, SUPPORT_PREFIX)
+                .orderByDesc(ChatMessage::getCreateTime)
+                .last("LIMIT 500"));
+        Map<String, ChatMessage> latest = new LinkedHashMap<>();
+        for (ChatMessage row : rows) {
+            latest.putIfAbsent(row.getOrderId(), row);
+        }
+        Map<String, ChatSession> sessions = new LinkedHashMap<>();
+        chatSessionMapper.selectList(null).forEach(session -> sessions.put(session.getRoomId(), session));
+        Map<String, ChatSatisfaction> ratings = new LinkedHashMap<>();
+        chatSatisfactionMapper.selectList(null).forEach(rating -> ratings.put(rating.getRoomId(), rating));
+
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map.Entry<String, ChatMessage> entry : latest.entrySet()) {
+            String userId = entry.getKey().substring(SUPPORT_PREFIX.length());
+            SysUser user = sysUserMapper.selectById(userId);
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("roomId", entry.getKey());
+            item.put("userId", userId);
+            item.put("username", user == null ? userId : user.getUsername());
+            item.put("nickname", user == null ? "" : user.getNickname());
+            item.put("lastContent", entry.getValue().getContent());
+            item.put("lastTime", entry.getValue().getCreateTime());
+
+            ChatSession session = sessions.get(entry.getKey());
+            if (session != null && StringUtils.hasText(session.getAssigneeId())) {
+                SysUser assignee = sysUserMapper.selectById(session.getAssigneeId());
+                item.put("assigneeId", session.getAssigneeId());
+                item.put("assigneeName", assignee == null ? ""
+                        : (StringUtils.hasText(assignee.getNickname())
+                        ? assignee.getNickname() : assignee.getUsername()));
+            }
+            ChatSatisfaction rating = ratings.get(entry.getKey());
+            item.put("score", rating == null ? null : rating.getScore());
+            item.put("comment", rating == null ? null : rating.getComment());
+            result.add(item);
+        }
+        return result;
+    }
+
+    /**
+     * 聊天室参与者：学生 + 商户 + 骑手（骑手未接单时为空）。
+     *
+     * <p>只认订单上的三方，管理员与陌生人不在其中——这样即使拿到订单ID也读不到别人聊天。
+     */
+    public Set<String> participants(String orderId) {
+        Order order = orderMapper.selectById(orderId);
+        if (order == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND);
+        }
+        return participants(order);
+    }
+
+    private Set<String> participants(Order order) {
+        Set<String> ids = new LinkedHashSet<>();
+        if (StringUtils.hasText(order.getUserId())) {
+            ids.add(order.getUserId());
+        }
+        if (StringUtils.hasText(order.getShopId())) {
+            Shop shop = shopMapper.selectById(order.getShopId());
+            // shop.merchant_id 是 merchant.id，不是 sys_user.id，需要再转一层拿登录账号
+            if (shop != null && StringUtils.hasText(shop.getMerchantId())) {
+                Merchant merchant = merchantMapper.selectById(shop.getMerchantId());
+                if (merchant != null && StringUtils.hasText(merchant.getUserId())) {
+                    ids.add(merchant.getUserId());
+                }
+            }
+        }
+        if (StringUtils.hasText(order.getRiderId())) {
+            // orders.rider_id 同样存的是 rider.id，需要转成 sys_user.id
+            Rider rider = riderMapper.selectById(order.getRiderId());
+            if (rider != null && StringUtils.hasText(rider.getUserId())) {
+                ids.add(rider.getUserId());
+            }
+        }
+        return ids;
+    }
+
+    /** 拉取聊天记录（订单会话：仅参与者；客服会话：本人或管理员） */
+    public List<ChatMessage> history(String roomId, String userId, String role) {
+        if (!StringUtils.hasText(roomId) || !StringUtils.hasText(userId)) {
+            throw new BusinessException(ResultCode.PARAM_ERROR);
+        }
+        requireAccess(roomId, userId, role);
+        List<ChatMessage> list = chatMessageMapper.selectList(Wrappers.<ChatMessage>lambdaQuery()
+                .eq(ChatMessage::getOrderId, roomId)
+                .orderByAsc(ChatMessage::getCreateTime)
+                .last("LIMIT " + HISTORY_LIMIT));
+        markReadStatus(list, roomId);
+        return list;
+    }
+
+    /**
+     * 给消息填充「对方是否已读」。
+     *
+     * <p>订单会话要求其他参与者全部已读；客服会话只要求任意一个管理员已读
+     * （客服可能多人值班，不必等所有人）。
+     */
+    private void markReadStatus(List<ChatMessage> list, String roomId) {
+        if (list == null || list.isEmpty()) {
+            return;
+        }
+        Map<String, LocalDateTime> reads = new LinkedHashMap<>();
+        for (ChatRead read : chatReadMapper.selectList(new LambdaQueryWrapper<ChatRead>()
+                .eq(ChatRead::getRoomId, roomId))) {
+            reads.put(read.getUserId(), read.getLastReadTime());
+        }
+        Set<String> counterparts = isSupportRoom(roomId) ? supportCounterparts(roomId) : participants(roomId);
+        boolean support = isSupportRoom(roomId);
+        for (ChatMessage message : list) {
+            boolean hasOther = false;
+            boolean allRead = true;
+            boolean anyRead = false;
+            for (String uid : counterparts) {
+                if (uid.equals(message.getFromUserId())) {
+                    continue;
+                }
+                hasOther = true;
+                LocalDateTime lastRead = reads.get(uid);
+                boolean oneRead = lastRead != null && !lastRead.isBefore(message.getCreateTime());
+                anyRead = anyRead || oneRead;
+                allRead = allRead && oneRead;
+            }
+            message.setReadByOther(hasOther && (support ? anyRead : allRead));
+        }
+    }
+
+    /** 客服会话的对方：用户本人 + 全部管理员 */
+    private Set<String> supportCounterparts(String roomId) {
+        Set<String> ids = new LinkedHashSet<>();
+        String owner = supportOwner(roomId);
+        if (owner != null) {
+            ids.add(owner);
+        }
+        sysUserMapper.selectList(new LambdaQueryWrapper<SysUser>()
+                        .eq(SysUser::getRole, "ADMIN")
+                        .select(SysUser::getId))
+                .forEach(user -> ids.add(user.getId()));
+        return ids;
+    }
+
+    /** 会话访问校验：客服会话允许本人与管理员，订单会话只允许三方参与者 */
+    private void requireAccess(String roomId, String userId, String role) {
+        if (isSupportRoom(roomId)) {
+            boolean owner = userId.equals(supportOwner(roomId));
+            boolean admin = "ADMIN".equalsIgnoreCase(role);
+            if (!owner && !admin) {
+                throw new BusinessException(ResultCode.FORBIDDEN);
+            }
+            return;
+        }
+        if (!participants(roomId).contains(userId)) {
+            throw new BusinessException(ResultCode.FORBIDDEN);
+        }
+    }
+
+    /** 发送一条文本消息 */
+    public ChatMessage send(String orderId, String fromUserId, String fromRole, String content) {
+        return send(orderId, fromUserId, fromRole, content, 1);
+    }
+
+    /**
+     * 发送一条消息：校验参与者身份、长度，落库后返回（投递由调用方负责）。
+     *
+     * @param msgType 1 文本 / 2 图片（图片时 content 传文件ID）
+     */
+    public ChatMessage send(String orderId, String fromUserId, String fromRole,
+                            String content, Integer msgType) {
+        if (!StringUtils.hasText(orderId) || !StringUtils.hasText(fromUserId)
+                || !StringUtils.hasText(content)) {
+            throw new BusinessException(ResultCode.PARAM_ERROR);
+        }
+        int type = msgType == null ? 1 : msgType;
+        if (type != 1 && type != 2) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "不支持的消息类型");
+        }
+        String text = content.trim();
+        if (text.isEmpty()) {
+            throw new BusinessException(ResultCode.PARAM_ERROR);
+        }
+        if (text.length() > MAX_CONTENT_LENGTH) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(),
+                    "消息不能超过 " + MAX_CONTENT_LENGTH + " 字");
+        }
+        if (isSupportRoom(orderId)) {
+            boolean owner = fromUserId.equals(supportOwner(orderId));
+            boolean admin = "ADMIN".equalsIgnoreCase(fromRole);
+            if (!owner && !admin) {
+                throw new BusinessException(ResultCode.FORBIDDEN);
+            }
+        } else if (!participants(orderId).contains(fromUserId)) {
+            throw new BusinessException(ResultCode.FORBIDDEN);
+        }
+        ChatMessage message = new ChatMessage();
+        message.setOrderId(orderId);
+        message.setFromUserId(fromUserId);
+        message.setFromRole(fromRole == null ? "UNKNOWN" : fromRole);
+        message.setMsgType(type);
+        message.setContent(text);
+        message.setCreateTime(LocalDateTime.now());
+        chatMessageMapper.insert(message);
+        log.info("聊天消息: orderId={}, from={}({}), type={}, len={}",
+                orderId, fromUserId, fromRole, type, text.length());
+        return message;
+    }
+
+    /** 未读条数（本端暂未使用，留给演示页面角标） */
+    public long count(String orderId) {
+        if (!StringUtils.hasText(orderId)) {
+            return 0L;
+        }
+        try {
+            return chatMessageMapper.selectCount(Wrappers.<ChatMessage>lambdaQuery()
+                    .eq(ChatMessage::getOrderId, orderId));
+        } catch (Exception e) {
+            log.warn("统计聊天条数失败: orderId={}, err={}", orderId, e.getMessage());
+            return 0L;
+        }
+    }
+
+    /** 参与者列表的只读视图，供推送循环使用 */
+    public List<String> participantList(String orderId) {
+        try {
+            return List.copyOf(participants(orderId));
+        } catch (Exception e) {
+            return Collections.emptyList();
+        }
+    }
+
+    // ============================ 未读数 ============================
+
+    /** 单会话未读数：排除自己发的消息 */
+    public long unread(String roomId, String userId) {
+        if (!StringUtils.hasText(roomId) || !StringUtils.hasText(userId)) {
+            return 0L;
+        }
+        ChatRead read = chatReadMapper.selectOne(new LambdaQueryWrapper<ChatRead>()
+                .eq(ChatRead::getUserId, userId)
+                .eq(ChatRead::getRoomId, roomId));
+        LambdaQueryWrapper<ChatMessage> query = new LambdaQueryWrapper<ChatMessage>()
+                .eq(ChatMessage::getOrderId, roomId)
+                .ne(ChatMessage::getFromUserId, userId);
+        if (read != null && read.getLastReadTime() != null) {
+            query.gt(ChatMessage::getCreateTime, read.getLastReadTime());
+        }
+        Long count = chatMessageMapper.selectCount(query);
+        return count == null ? 0L : count;
+    }
+
+    /** 标记某会话已读（没有记录就新建） */
+    @Transactional(rollbackFor = Exception.class)
+    public void markRead(String roomId, String userId) {
+        if (!StringUtils.hasText(roomId) || !StringUtils.hasText(userId)) {
+            return;
+        }
+        ChatRead read = chatReadMapper.selectOne(new LambdaQueryWrapper<ChatRead>()
+                .eq(ChatRead::getUserId, userId)
+                .eq(ChatRead::getRoomId, roomId));
+        if (read == null) {
+            read = new ChatRead();
+            read.setUserId(userId);
+            read.setRoomId(roomId);
+            read.setLastReadTime(LocalDateTime.now());
+            chatReadMapper.insert(read);
+        } else {
+            read.setLastReadTime(LocalDateTime.now());
+            chatReadMapper.updateById(read);
+        }
+    }
+
+    /**
+     * 撤回消息：只能撤回自己发的、2 分钟内、未撤回的消息。
+     *
+     * <p>内容清空但保留记录，前端按占位「撤回了一条消息」展示。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessage recall(String roomId, String messageId, String userId) {
+        ChatMessage message = chatMessageMapper.selectById(messageId);
+        if (message == null || !roomId.equals(message.getOrderId())) {
+            throw new BusinessException(ResultCode.NOT_FOUND);
+        }
+        if (!userId.equals(message.getFromUserId())) {
+            throw new BusinessException(ResultCode.FORBIDDEN);
+        }
+        if (Integer.valueOf(1).equals(message.getRecalled())) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "消息已撤回");
+        }
+        if (message.getCreateTime() != null
+                && message.getCreateTime().isBefore(LocalDateTime.now().minusMinutes(2))) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "超过 2 分钟，不能撤回");
+        }
+        message.setRecalled(1);
+        message.setContent("");
+        chatMessageMapper.updateById(message);
+        return message;
+    }
+
+    /**
+     * 转接客服会话，并写一条系统消息（推送由调用方负责）。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessage transfer(String roomId, String toUserId, String operatorId) {
+        if (!isSupportRoom(roomId)) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "只有客服会话支持转接");
+        }
+        SysUser target = sysUserMapper.selectById(toUserId);
+        if (target == null || !"ADMIN".equalsIgnoreCase(target.getRole())) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "只能转接给管理员");
+        }
+        ChatSession session = chatSessionMapper.selectById(roomId);
+        if (session == null) {
+            session = new ChatSession();
+            session.setRoomId(roomId);
+            session.setAssigneeId(toUserId);
+            session.setStatus(0);
+            chatSessionMapper.insert(session);
+        } else {
+            session.setAssigneeId(toUserId);
+            chatSessionMapper.updateById(session);
+        }
+
+        ChatMessage system = new ChatMessage();
+        system.setOrderId(roomId);
+        system.setFromUserId(operatorId);
+        system.setFromRole("ADMIN");
+        system.setMsgType(1);
+        system.setContent("会话已转接给 "
+                + (StringUtils.hasText(target.getNickname()) ? target.getNickname() : target.getUsername()));
+        system.setCreateTime(LocalDateTime.now());
+        chatMessageMapper.insert(system);
+        return system;
+    }
+
+    /** 满意度评价：每个客服会话一次，仅会话所属用户可评价 */
+    @Transactional(rollbackFor = Exception.class)
+    public void rate(String roomId, String userId, Integer score, String comment) {
+        if (!isSupportRoom(roomId) || !userId.equals(supportOwner(roomId))) {
+            throw new BusinessException(ResultCode.FORBIDDEN);
+        }
+        if (score == null || score < 1 || score > 5) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "评分必须是 1-5 星");
+        }
+        if (chatSatisfactionMapper.selectById(roomId) != null) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "该会话已评价");
+        }
+        ChatSatisfaction row = new ChatSatisfaction();
+        row.setRoomId(roomId);
+        row.setUserId(userId);
+        row.setScore(score);
+        row.setComment(StringUtils.hasText(comment) ? comment.trim() : null);
+        chatSatisfactionMapper.insert(row);
+    }
+
+    /**
+     * 未读汇总：{@code total} 总数 + {@code rooms} 每个会话的未读数。
+     *
+     * <p>候选会话按角色决定：学生看自己的订单，商户看本店订单，
+     * 骑手看自己接的单，管理员看全部客服会话；客服会话所有人都有。
+     */
+    public Map<String, Object> unreadSummary(String userId, String role) {
+        Map<String, Long> rooms = new LinkedHashMap<>();
+        if (StringUtils.hasText(userId)) {
+            for (String roomId : candidateRooms(userId, role)) {
+                long count = unread(roomId, userId);
+                if (count > 0) {
+                    rooms.put(roomId, count);
+                }
+            }
+        }
+        long total = rooms.values().stream().mapToLong(Long::longValue).sum();
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("total", total);
+        result.put("rooms", rooms);
+        return result;
+    }
+
+    private Set<String> candidateRooms(String userId, String role) {
+        Set<String> rooms = new LinkedHashSet<>();
+        rooms.add(SUPPORT_PREFIX + userId);
+        String current = role == null ? "" : role.toUpperCase();
+        if ("STUDENT".equals(current)) {
+            orderMapper.selectList(new LambdaQueryWrapper<Order>()
+                            .eq(Order::getUserId, userId)
+                            .select(Order::getId)
+                            .last("LIMIT 200"))
+                    .forEach(order -> rooms.add(order.getId()));
+        } else if ("MERCHANT".equals(current)) {
+            Merchant merchant = merchantMapper.selectOne(new LambdaQueryWrapper<Merchant>()
+                    .eq(Merchant::getUserId, userId)
+                    .last("LIMIT 1"));
+            if (merchant != null) {
+                List<Shop> shops = shopMapper.selectList(new LambdaQueryWrapper<Shop>()
+                        .eq(Shop::getMerchantId, merchant.getId())
+                        .select(Shop::getId));
+                for (Shop shop : shops) {
+                    orderMapper.selectList(new LambdaQueryWrapper<Order>()
+                                    .eq(Order::getShopId, shop.getId())
+                                    .select(Order::getId)
+                                    .last("LIMIT 200"))
+                            .forEach(order -> rooms.add(order.getId()));
+                }
+            }
+        } else if ("RIDER".equals(current)) {
+            Rider rider = riderMapper.selectOne(new LambdaQueryWrapper<Rider>()
+                    .eq(Rider::getUserId, userId)
+                    .last("LIMIT 1"));
+            if (rider != null) {
+                orderMapper.selectList(new LambdaQueryWrapper<Order>()
+                                .eq(Order::getRiderId, rider.getId())
+                                .select(Order::getId)
+                                .last("LIMIT 200"))
+                        .forEach(order -> rooms.add(order.getId()));
+            }
+        } else if ("ADMIN".equals(current)) {
+            chatMessageMapper.selectList(new LambdaQueryWrapper<ChatMessage>()
+                            .likeRight(ChatMessage::getOrderId, SUPPORT_PREFIX)
+                            .select(ChatMessage::getOrderId)
+                            .last("LIMIT 500"))
+                    .forEach(message -> rooms.add(message.getOrderId()));
+        }
+        return rooms;
+    }
+}

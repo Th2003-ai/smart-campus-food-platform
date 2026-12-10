@@ -1,6 +1,7 @@
 package com.campus.delivery.config;
 
 import com.campus.delivery.security.AuthInterceptor;
+import com.campus.delivery.security.RateLimitInterceptor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
@@ -19,6 +20,7 @@ import java.util.List;
 public class WebMvcConfig implements WebMvcConfigurer {
 
     private final AuthInterceptor authInterceptor;
+    private final RateLimitInterceptor rateLimitInterceptor;
 
     @Value("${campus.cors.allowed-origins}")
     private List<String> allowedOrigins;
@@ -30,11 +32,20 @@ public class WebMvcConfig implements WebMvcConfigurer {
     private static final String[] PUBLIC_PATHS = {
             "/auth/login",
             "/auth/register",
+            // 注册页角色下拉：角色来自 sys_role，公开只读
+            "/auth/roles",
             "/shops/**",
             "/dishes/**",
-            "/reviews",
+            "/rank/**",
+            // 注意：不要在这里加 "/reviews"。excludePathPatterns 只能按路径排除，
+            // 加了会把 POST /reviews（学生提交评价）也放行，导致控制器拿不到登录态而抛 401。
+            // 「评价列表公开、提交需登录」由 AuthInterceptor#PUBLIC_GET_PATHS 按方法处理。
             "/error",
             "/static/**",
+            // 文件模块（分片上传/下载）不要求登录，便于独立演示与直接下载
+            "/files/**",
+            // 字典数据（分类/配置）公开只读，PPT 第 21 页演示用
+            "/dicts/**",
             "/ws/**",
             // 接口文档
             "/doc.html",
@@ -46,9 +57,15 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
+        // 顺序很重要：先鉴权（写入 UserContext），再限流（按用户ID计数时要用到）
         registry.addInterceptor(authInterceptor)
                 .addPathPatterns("/**")
-                .excludePathPatterns(PUBLIC_PATHS);
+                .excludePathPatterns(PUBLIC_PATHS)
+                .order(1);
+        // 限流对全路径生效（包括登录这类公开接口），具体是否限流由 @RateLimit 决定
+        registry.addInterceptor(rateLimitInterceptor)
+                .addPathPatterns("/**")
+                .order(2);
     }
 
     @Override

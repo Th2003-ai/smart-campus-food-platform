@@ -1,18 +1,19 @@
 package com.campus.delivery.modules.review.controller;
 
+import com.campus.delivery.security.RequiresPerm;
+
+import com.campus.delivery.common.annotation.RateLimit;
 import com.campus.delivery.common.api.PageResult;
 import com.campus.delivery.common.api.Result;
 import com.campus.delivery.modules.review.dto.ReviewSubmitDTO;
 import com.campus.delivery.modules.review.entity.Review;
 import com.campus.delivery.modules.review.service.ReviewService;
 import com.campus.delivery.security.RequiresRole;
-import com.campus.delivery.security.RoleEnum;
 import com.campus.delivery.security.UserContext;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -31,8 +32,10 @@ public class ReviewController {
     private final ReviewService reviewService;
 
     @Operation(summary = "提交评价", description = "仅已完成的订单可评价")
+    @RateLimit(name = "review:submit", limit = 5, seconds = 60, message = "评价提交过于频繁")
+    @RequiresPerm("review:write")
     @PostMapping
-    @RequiresRole(RoleEnum.STUDENT)
+    @RequiresRole("STUDENT")
     public Result<Review> submit(@RequestBody ReviewSubmitDTO dto) {
         return Result.ok(reviewService.submit(UserContext.getUserId(), dto));
     }

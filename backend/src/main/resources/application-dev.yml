@@ -1,19 +1,32 @@
 # =====================================================================
 #  开发环境配置
 #  【注意】本文件会被提交到仓库，请勿在此写入真实密码与密钥。
-#  个人私密配置请写在 application-local.yml（已在 .gitignore 中忽略），
-#  本地启动时使用：mvn spring-boot:run -Dspring-boot.run.profiles=dev,local
+#  个人私密配置写在 application-local.yml（已在 .gitignore 中忽略），
+#  模板见同目录 application-local.yml.example。
+#
+#  本地启动（三选一）：
+#    1) 默认：后端连 localhost:3306 + localhost:6379
+#    2) 改环境变量：DB_USERNAME / DB_PASSWORD / DB_HOST / REDIS_HOST ...
+#    3) 覆盖文件：cp application-local.yml.example application-local.yml 后改内容
+#  需要额外 profile 时：mvn spring-boot:run -Dspring-boot.run.profiles=dev,local
 # =====================================================================
 
 spring:
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://localhost:3306/campus_ai_delivery?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
-    username: root
-    password: 123456
+    # 连接信息全部可通过环境变量覆盖，换电脑无需改代码：
+    #   DB_URL  完整 JDBC 串（设置后忽略下面的 HOST/PORT/NAME）
+    #   DB_HOST / DB_PORT / DB_NAME 拼接用（默认本机 3306 / campus_ai_delivery）
+    url: ${DB_URL:jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:campus_ai_delivery}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true}
+    username: ${DB_USERNAME:root}
+    # 支持三种写法：
+    #   1) 环境变量            DB_PASSWORD=明文
+    #   2) 本地文件覆盖        application-local.yml 里写明文（该文件已被 .gitignore 忽略）
+    #   3) 加密存储（推荐）    ENC(密文)，解密口令来自 JASYPT_ENCRYPTOR_PASSWORD
+    password: ${DB_PASSWORD:CHANGE_ME}
     hikari:
-      minimum-idle: 5
-      maximum-pool-size: 20
+      minimum-idle: ${DB_POOL_MIN_IDLE:5}
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:20}
       connection-timeout: 30000
       idle-timeout: 600000
       max-lifetime: 1800000
@@ -21,17 +34,70 @@ spring:
 
   data:
     redis:
-      host: localhost
-      port: 6379
-      database: 0
-      password:
-      timeout: 3000ms
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      database: ${REDIS_DATABASE:0}
+      password: ${REDIS_PASSWORD:}
+      # 命令超时：Redis 故障时要快速失败，否则一次请求要等 3 秒（配合 CacheSwitch 熔断）
+      timeout: 1500ms
+      connect-timeout: 1500ms
       lettuce:
         pool:
           max-active: 16
           max-idle: 8
           min-idle: 2
           max-wait: 3000ms
+
+  # RabbitMQ 连接（本机默认 5672；账号密码可用环境变量覆盖）
+  rabbitmq:
+    host: ${RABBIT_HOST:localhost}
+    port: ${RABBIT_PORT:5672}
+    username: ${RABBIT_USERNAME:guest}
+    password: ${RABBIT_PASSWORD:guest}
+    virtual-host: ${RABBIT_VHOST:/}
+    # 消息确认：消费者手动 ACK，防止处理过程中宕机丢消息
+    listener:
+      simple:
+        # 本机没起 RabbitMQ 时不要启动监听容器，否则每 5 秒刷一次连接失败
+        # 需要演示 MQ 时：启动 RabbitMQ 并把环境变量 CAMPUS_MQ_RABBIT_ENABLED 设为 true
+        auto-startup: ${CAMPUS_MQ_RABBIT_ENABLED:false}
+        acknowledge-mode: manual
+        prefetch: 1
+
+  # Elasticsearch：全文检索（未启动时搜索自动回退 MySQL 全文索引）
+  elasticsearch:
+    uris: ${ES_URIS:http://localhost:9200}
+    connection-timeout: 3s
+    socket-timeout: 10s
+
+  # Kafka 连接（本机默认 9092；与 RabbitMQ 并行，两条链路各发一份）
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP:localhost:9092}
+    admin:
+      # 没有 Kafka 时不要自动建 topic，否则启动阶段会反复连 9092 并刷日志
+      auto-create: ${CAMPUS_MQ_KAFKA_ENABLED:false}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      # acks=all + 重试：消息写满 ISR 才返回，失败重试 3 次
+      acks: all
+      retries: 3
+      properties:
+        linger.ms: 0
+        enable.idempotence: true
+    consumer:
+      group-id: g.order.create
+      auto-offset-reset: earliest
+      # 关掉自动提交，改由消费者处理成功后手动提交 offset
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
+      properties:
+        spring.json.trusted.packages: com.campus.delivery.modules.mq
+    listener:
+      # 同上：没起 Kafka 时不启动消费者监听
+      auto-startup: ${CAMPUS_MQ_KAFKA_ENABLED:false}
+      ack-mode: manual_immediate
 
 mybatis-plus:
   configuration:
@@ -41,7 +107,25 @@ logging:
   level:
     com.campus.delivery: debug
 
-# 开发环境启动时把演示账号密码初始化为 123456（见 DevDataInitializer）
+# 开发环境启动时把演示账号密码初始化为预设口令（四个角色各不相同，见 DevDataInitializer 与 database/README.md）
 campus:
   dev:
     init-demo-password: true
+  # 校园地图（高德 GCJ-02）：四川师范大学成龙校区
+  map:
+    center-lat: 30.565176
+    center-lng: 104.201600
+    customer-lat: 30.561812
+    customer-lng: 104.204659
+  # Elasticsearch 同步开关：ES 没启动时设 false，搜索回退 MySQL
+  es:
+    enabled: ${CAMPUS_ES_ENABLED:true}
+    sync-interval-ms: ${CAMPUS_ES_SYNC_MS:60000}
+  # 消息队列开关：本机没装 RabbitMQ / Kafka 时保持 false，
+  # 否则监听容器会每 5 秒重连一次，把控制台刷满连接失败日志。
+  # 演示时：启动中间件后把对应环境变量设为 true（或直接改这里为 true）再重启。
+  mq:
+    rabbit:
+      enabled: ${CAMPUS_MQ_RABBIT_ENABLED:false}
+    kafka:
+      enabled: ${CAMPUS_MQ_KAFKA_ENABLED:false}
