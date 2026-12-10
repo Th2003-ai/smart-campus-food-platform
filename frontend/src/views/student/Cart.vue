@@ -455,7 +455,7 @@ async function onSubmit() {
   align-items: center;
   gap: 8px;
   margin-top: 4px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .price {
   color: #f56c6c;
@@ -469,12 +469,12 @@ async function onSubmit() {
 }
 .checkout-tip {
   margin-top: 8px;
-  font-size: 12px;
+  font-size: 13px;
 }
 .balance-hint {
   margin-left: 12px;
-  font-size: 12px;
-  color: #909399;
+  font-size: 13px;
+  color: var(--text-muted);
 }
 .balance-hint.short {
   color: #f56c6c;

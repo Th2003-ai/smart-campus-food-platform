@@ -194,7 +194,7 @@ onUnmounted(() => {
 .card-head {
   display: flex;
   justify-content: space-between;
-  font-size: 13px;
+  font-size: 14px;
 }
 .order-no {
   font-weight: 600;
@@ -206,16 +206,16 @@ onUnmounted(() => {
 }
 .info {
   flex: 1;
-  font-size: 13px;
+  font-size: 14px;
   display: flex;
   flex-direction: column;
   gap: 4px;
 }
 .line {
-  line-height: 1.5;
+  line-height: 1.6;
 }
 .label {
-  color: #909399;
+  color: var(--text-muted);
   display: inline-block;
   width: 52px;
 }
@@ -225,7 +225,7 @@ onUnmounted(() => {
 }
 .amount {
   text-align: right;
-  font-size: 13px;
+  font-size: 14px;
 }
 .fee {
   font-weight: 600;

@@ -426,7 +426,7 @@ onBeforeUnmount(() => {
   padding: 8px 10px 10px;
 }
 .dish-name {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
