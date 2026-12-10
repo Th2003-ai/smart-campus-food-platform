@@ -6,7 +6,8 @@ import { get, post, TOKEN_KEY } from '@/utils/request'
  * 原因：AI 请求要等大模型生成完才返回，实测「AI 点餐」一次 20 秒左右（提示词里带了菜品清单），
  * 而全局 axios 超时是 20 秒，会出现「后端还在算、前端已经放弃」的假报错
  * （页面上表现为「AI 服务暂时不可用，请稍后再试」）。
- * 后端 LlmClient 自己的超时是 campus.ai.timeout-ms（默认 30 秒），前端要比它更宽松。
+ * 后端 LlmClient 自己的超时是 campus.ai.timeout-ms（默认 45 秒，可在管理端「AI 配置」里改），
+ * 前端 60 秒要比它更宽松；流式接口另有「两次增量间隔」超时（默认 60 秒），口径不同。
  */
 const AI_TIMEOUT = 60000
 const aiConfig = { timeout: AI_TIMEOUT }
