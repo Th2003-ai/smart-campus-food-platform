@@ -55,6 +55,11 @@ spring:
     username: ${RABBIT_USERNAME:guest}
     password: ${RABBIT_PASSWORD:guest}
     virtual-host: ${RABBIT_VHOST:/}
+    # 生产者确认：Broker ack 失败会记录日志；消息不可路由会退回
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
     # 消息确认：消费者手动 ACK，防止处理过程中宕机丢消息
     listener:
       simple:
@@ -121,6 +126,19 @@ campus:
   es:
     enabled: ${CAMPUS_ES_ENABLED:true}
     sync-interval-ms: ${CAMPUS_ES_SYNC_MS:60000}
+  # CDC（方案三）：MySQL binlog → Debezium → Kafka → ES
+  cdc:
+    enabled: ${CAMPUS_CDC_ENABLED:true}
+    host: ${MYSQL_HOST:localhost}
+    port: ${MYSQL_PORT:3306}
+    database: ${MYSQL_DB:campus_ai_delivery}
+    user: ${CAMPUS_CDC_USER:cdc}
+    password: ${CAMPUS_CDC_PASSWORD:ENC(0L5LQypT7mBxcXGTn3dYER9oZsTTgP2sv1VAGOUbi+NNYNQYjTzxEAJ1lQeWBwe/)}
+    server-id: ${CAMPUS_CDC_SERVER_ID:184054}
+    topic: ${CAMPUS_CDC_TOPIC:campus.cdc}
+    # true 走 Kafka 事件分发；Kafka 没启动时不影响 ES 实时写入
+    # 默认 false：只走进程内直连 ES，避免未启动 Kafka 时刷连接告警
+    via-kafka: ${CAMPUS_CDC_VIA_KAFKA:false}
   # 消息队列开关：本机没装 RabbitMQ / Kafka 时保持 false，
   # 否则监听容器会每 5 秒重连一次，把控制台刷满连接失败日志。
   # 演示时：启动中间件后把对应环境变量设为 true（或直接改这里为 true）再重启。
@@ -129,7 +147,3 @@ campus:
       enabled: ${CAMPUS_MQ_RABBIT_ENABLED:false}
     kafka:
       enabled: ${CAMPUS_MQ_KAFKA_ENABLED:false}
-
-  cdc:
-    # MySQL binlog CDC（搜索索引增量同步）；需要 binlog + REPLICATION 账号，默认关闭
-    enabled: ${CAMPUS_CDC_ENABLED:false}

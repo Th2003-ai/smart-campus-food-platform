@@ -2,6 +2,7 @@ package com.campus.delivery.modules.mq;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -32,10 +33,22 @@ public class OrderMessageProducer {
         if (!enabled) {
             return;
         }
+        // Publisher Confirm：Broker 确认后 if 失败只记日志，订单已落库不阻断下单
+        CorrelationData correlation = new CorrelationData(message.getOrderId());
+        correlation.getFuture().whenComplete((confirm, ex) -> {
+            if (ex != null) {
+                log.warn("【MQ生产者】消息确认异常: orderId={}, err={}",
+                        message.getOrderId(), ex.getMessage());
+            } else if (confirm != null && !confirm.isAck()) {
+                log.warn("【MQ生产者】Broker 未确认消息: orderId={}, reason={}",
+                        message.getOrderId(), confirm.getReason());
+            }
+        });
         rabbitTemplate.convertAndSend(
                 MqConstants.ORDER_EXCHANGE,
                 MqConstants.ORDER_CREATE_ROUTING_KEY,
-                message);
+                message,
+                correlation);
         log.info("【MQ生产者】订单消息已投递: orderNo={}, orderId={}",
                 message.getOrderNo(), message.getOrderId());
     }

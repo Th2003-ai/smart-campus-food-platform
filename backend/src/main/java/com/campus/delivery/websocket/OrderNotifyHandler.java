@@ -6,6 +6,7 @@ import com.campus.delivery.modules.chat.service.ChatService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
@@ -13,6 +14,7 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
 import java.io.IOException;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -51,6 +53,11 @@ public class OrderNotifyHandler extends TextWebSocketHandler {
     private final com.campus.delivery.modules.delivery.service.RiderOnlineService riderOnlineService;
 
     private final ChatService chatService;
+
+    /** 多实例广播：本机发布，所有实例订阅后各自推给本地连接 */
+    private final StringRedisTemplate stringRedisTemplate;
+
+    public static final String BROADCAST_CHANNEL = "ws:broadcast";
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
         String userId = attr(session, "userId");
@@ -187,24 +194,50 @@ public class OrderNotifyHandler extends TextWebSocketHandler {
     // 对外推送方法：供 order / delivery 模块调用
     // ------------------------------------------------------------------
 
-    /** 推送给指定用户（学生、商户） */
+    /** 推送给指定用户（学生、商户）：先走 Redis 广播，Redis 不可用时退化为本机直推 */
     public void sendToUser(String userId, String type, Object data) {
-        Set<WebSocketSession> sessions = USER_SESSIONS.get(userId);
-        if (sessions == null || sessions.isEmpty()) {
-            return;
-        }
         String payload = buildPayload(type, data);
-        sessions.forEach(session -> sendText(session, payload));
+        if (!publish("user", userId, payload)) {
+            sendLocal("user", userId, payload);
+        }
     }
 
     /** 广播给某角色的全部在线连接（骑手订单大厅） */
     public void broadcastToRole(String role, String type, Object data) {
-        Set<WebSocketSession> sessions = ROLE_SESSIONS.get(role);
-        if (sessions == null || sessions.isEmpty()) {
-            return;
-        }
         String payload = buildPayload(type, data);
-        sessions.forEach(session -> sendText(session, payload));
+        if (!publish("role", role, payload)) {
+            sendLocal("role", role, payload);
+        }
+    }
+
+    /** 发布多实例广播消息；返回 false 时由调用方本机兜底 */
+    private boolean publish(String target, String id, String payload) {
+        try {
+            Map<String, String> envelope = new LinkedHashMap<>();
+            envelope.put("target", target);
+            envelope.put("id", id);
+            envelope.put("payload", payload);
+            stringRedisTemplate.convertAndSend(BROADCAST_CHANNEL, MAPPER.writeValueAsString(envelope));
+            return true;
+        } catch (Exception e) {
+            log.debug("WebSocket Redis 广播失败，降级本机推送: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    /** 供 Redis 订阅者调用：只推本机已建立的连接 */
+    public void sendLocal(String target, String id, String payload) {
+        if ("role".equals(target)) {
+            Set<WebSocketSession> sessions = ROLE_SESSIONS.get(id);
+            if (sessions != null) {
+                sessions.forEach(session -> sendText(session, payload));
+            }
+        } else {
+            Set<WebSocketSession> sessions = USER_SESSIONS.get(id);
+            if (sessions != null) {
+                sessions.forEach(session -> sendText(session, payload));
+            }
+        }
     }
 
     /** 当前在线连接数（用于数据看板） */

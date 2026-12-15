@@ -19,6 +19,11 @@ public final class MqConstants {
     /** 订单创建路由键 */
     public static final String ORDER_CREATE_ROUTING_KEY = "rk.order.create";
 
+    /** 死信交换机 / 死信队列 / 死信路由键：消费失败的消息进入这里人工排查，不再无限重试 */
+    public static final String ORDER_DLX_EXCHANGE = "ex.order.dlx";
+    public static final String ORDER_DLQ = "q.order.dlq";
+    public static final String ORDER_DLQ_ROUTING_KEY = "rk.order.dlq";
+
     // ===== Kafka：与上面的队列/交换机并行的一套命名 =====
 
     /** 订单创建 topic（3 分区，按 orderId 哈希分区） */

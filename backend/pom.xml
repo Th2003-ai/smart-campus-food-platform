@@ -95,6 +95,23 @@
             <artifactId>spring-boot-starter-data-elasticsearch</artifactId>
         </dependency>
 
+        <!-- CDC：嵌入式 Debezium 读 MySQL binlog，事件经 Kafka 写入 ES -->
+        <dependency>
+            <groupId>io.debezium</groupId>
+            <artifactId>debezium-embedded</artifactId>
+            <version>2.7.3.Final</version>
+        </dependency>
+        <dependency>
+            <groupId>io.debezium</groupId>
+            <artifactId>debezium-connector-mysql</artifactId>
+            <version>2.7.3.Final</version>
+        </dependency>
+        <dependency>
+            <groupId>io.debezium</groupId>
+            <artifactId>debezium-storage-file</artifactId>
+            <version>2.7.3.Final</version>
+        </dependency>
+
         <!-- Flink：实时热度计算。provided：不进 fat jar，由独立作业进程启动 -->
         <dependency>
             <groupId>org.apache.flink</groupId>

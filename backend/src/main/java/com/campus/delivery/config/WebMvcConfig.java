@@ -1,5 +1,6 @@
 package com.campus.delivery.config;
 
+import com.campus.delivery.common.crypto.DecryptParamResolver;
 import com.campus.delivery.security.AuthInterceptor;
 import com.campus.delivery.security.RateLimitInterceptor;
 import lombok.RequiredArgsConstructor;
@@ -9,6 +10,7 @@ import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 
 import java.util.List;
 
@@ -68,9 +70,14 @@ public class WebMvcConfig implements WebMvcConfigurer {
                 .order(2);
     }
 
+    /** 自定义参数解析器：@DecryptParam 标注的参数先解密再校验 */
     @Override
-    public void addCorsMappings(CorsRegistry registry) {
-        registry.addMapping("/**")
+    public void addArgumentResolvers(List<HandlerMethodArgumentResolver> resolvers) {
+        resolvers.add(new DecryptParamResolver());
+    }
+
+    @Override
+    public void addCorsMappings(CorsRegistry registry) {        registry.addMapping("/**")
                 .allowedOriginPatterns(allowedOrigins.toArray(new String[0]))
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
                 .allowedHeaders("*")

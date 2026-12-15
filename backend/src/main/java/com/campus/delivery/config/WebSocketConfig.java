@@ -1,11 +1,16 @@
 package com.campus.delivery.config;
 
 import com.campus.delivery.websocket.OrderNotifyHandler;
+import com.campus.delivery.websocket.WebSocketRedisBridge;
 import com.campus.delivery.security.JwtUtils;
 import com.campus.delivery.security.LoginUser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.connection.RedisConnectionFactory;
+import org.springframework.data.redis.listener.ChannelTopic;
+import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.http.server.ServerHttpRequest;
 import org.springframework.http.server.ServerHttpResponse;
 import org.springframework.web.socket.WebSocketHandler;
@@ -32,6 +37,17 @@ public class WebSocketConfig implements WebSocketConfigurer {
 
     private final OrderNotifyHandler orderNotifyHandler;
     private final JwtUtils jwtUtils;
+    private final WebSocketRedisBridge webSocketRedisBridge;
+
+    /** 订阅 Redis 广播频道：多实例 WebSocket 推送 */
+    @Bean
+    public RedisMessageListenerContainer webSocketBroadcastContainer(RedisConnectionFactory connectionFactory) {
+        RedisMessageListenerContainer container = new RedisMessageListenerContainer();
+        container.setConnectionFactory(connectionFactory);
+        container.addMessageListener(webSocketRedisBridge,
+                new ChannelTopic(OrderNotifyHandler.BROADCAST_CHANNEL));
+        return container;
+    }
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {

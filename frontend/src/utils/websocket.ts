@@ -15,8 +15,9 @@ import { TOKEN_KEY } from '@/utils/request'
  */
 export type MessageHandler = (data: any) => void
 
-const RECONNECT_DELAY = 3000
-const MAX_RECONNECT = 5
+const RECONNECT_DELAY = 1000
+const RECONNECT_MAX_DELAY = 30000
+const MAX_RECONNECT = 10
 /** 心跳间隔：后端骑手在线标记 TTL 为 60 秒，这里 25 秒发一次 ping 续期，确保不会被判离线 */
 const HEARTBEAT_INTERVAL = 25000
 
@@ -81,7 +82,12 @@ export class OrderSocket {
       this.stopHeartbeat()
       if (!this.manualClosed && this.reconnectCount < MAX_RECONNECT) {
         this.reconnectCount += 1
-        setTimeout(() => this.connect(), RECONNECT_DELAY)
+        // 指数退避：1s、2s、4s… 最大 30s
+        const delay = Math.min(
+          RECONNECT_DELAY * 2 ** (this.reconnectCount - 1),
+          RECONNECT_MAX_DELAY
+        )
+        setTimeout(() => this.connect(), delay)
       }
     }
 

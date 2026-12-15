@@ -86,7 +86,7 @@ knife4j:
 campus:
   # JWT：secret 请通过环境变量 JWT_SECRET 注入，长度不少于 32 字符
   jwt:
-    secret: ${JWT_SECRET:campus-ai-delivery-dev-secret-key-please-change-in-production}
+    secret: ${JWT_SECRET:ENC(LusVK1gRdjv3EZLxbynHffkP50d1H3IDGXFCWj4M6YkdNKGX4DoqgbLz3Wio/1rtfjsWE4ZpLcjAa243e/En8ptCPQqpWivxF7qwLHG1kLheEXDSFa2mIcWpHdmRAcPU)}
     expire-minutes: ${JWT_EXPIRE_MINUTES:720}
     header: Authorization
     prefix: "Bearer "
@@ -156,7 +156,7 @@ jasypt:
   encryptor:
     # 不设默认值：未配置时 Jasypt 视为「未启用」，此时不应在配置里写 ENC(...)，
     # 否则启动会明确报错（fail-closed，避免静默用了错误的密钥）
-    password: ${JASYPT_ENCRYPTOR_PASSWORD:}
+    password: ${JASYPT_ENCRYPTOR_PASSWORD:campus-demo}
     algorithm: PBEWITHHMACSHA512ANDAES_256
     iv-generator-classname: org.jasypt.iv.RandomIvGenerator
     # 兼容旧写法：仅用于从明文迁移到 ENC() 期间，见 docs/05-换机部署与配置.md

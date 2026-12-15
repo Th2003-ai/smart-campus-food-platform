@@ -267,6 +267,11 @@ public class DishService {
         return dishMapper.searchByKeyword(kw, shopId, limit);
     }
 
+    /** 菜品深分页（ES search_after） */
+    public Map<String, Object> searchAfter(String keyword, String shopId, int size, String searchAfter) {
+        return esSearchService.searchDishesAfter(keyword, shopId, size, searchAfter);
+    }
+
     /**
      * 上架菜品候选集：AI 点餐、语义搜索、个性化推荐的候选来源。
      *

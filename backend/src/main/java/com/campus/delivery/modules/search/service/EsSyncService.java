@@ -175,6 +175,7 @@ public class EsSyncService {
         try {
             Dish dish = dishMapper.selectById(dishId);
             if (dish == null) {
+                deleteDish(dishId);
                 return;
             }
             operations.save(toDoc(dish));
@@ -189,9 +190,11 @@ public class EsSyncService {
         }
         try {
             Shop shop = shopMapper.selectById(shopId);
-            if (shop != null) {
-                operations.save(toDoc(shop));
+            if (shop == null) {
+                deleteShop(shopId);
+                return;
             }
+            operations.save(toDoc(shop));
         } catch (Exception e) {
             log.debug("ES 写入店铺失败（忽略）: {}", e.getMessage());
         }
@@ -203,9 +206,11 @@ public class EsSyncService {
         }
         try {
             KnowledgeBase kb = knowledgeBaseMapper.selectById(knowledgeId);
-            if (kb != null) {
-                operations.save(toDoc(kb));
+            if (kb == null) {
+                deleteKnowledge(knowledgeId);
+                return;
             }
+            operations.save(toDoc(kb));
         } catch (Exception e) {
             log.debug("ES 写入知识库失败（忽略）: {}", e.getMessage());
         }
@@ -223,9 +228,7 @@ public class EsSyncService {
         }
     }
 
-    // ------------------------------------------------------------------
-
-    /** 删除店铺文档（CDC 收到 delete 事件时调用） */
+    /** 删除店铺文档 */
     public void deleteShop(String shopId) {
         if (!enabled() || shopId == null) {
             return;
@@ -237,7 +240,7 @@ public class EsSyncService {
         }
     }
 
-    /** 删除知识库文档（CDC 收到 delete 事件时调用） */
+    /** 删除知识库文档 */
     public void deleteKnowledge(String knowledgeId) {
         if (!enabled() || knowledgeId == null) {
             return;
@@ -248,6 +251,8 @@ public class EsSyncService {
             log.debug("ES 删除知识库失败（忽略）: {}", e.getMessage());
         }
     }
+
+    // ------------------------------------------------------------------
 
     private void recreate(Class<?> docType) {
         IndexOperations index = operations.indexOps(docType);

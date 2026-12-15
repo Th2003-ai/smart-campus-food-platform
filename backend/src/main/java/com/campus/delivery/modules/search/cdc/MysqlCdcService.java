@@ -9,6 +9,7 @@ import jakarta.annotation.PostConstruct;
 import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 
@@ -39,6 +40,10 @@ public class MysqlCdcService {
     private final CdcProperties properties;
     private final ObjectMapper objectMapper;
     private final KafkaTemplate<String, String> kafkaTemplate;
+
+    /** Kafka 总开关：未开启时即使 CDC 配了 via-kafka 也不发消息，避免连接 9092 刷告警 */
+    @Value("${campus.mq.kafka.enabled:false}")
+    private boolean kafkaEnabled;
     private final CdcIndexService cdcIndexService;
 
     private DebeziumEngine<ChangeEvent<String, String>> engine;
@@ -116,7 +121,8 @@ public class MysqlCdcService {
             JsonNode source = payloadNode.path("source");
             String table = source.path("table").asText();
             String op = payloadNode.path("op").asText();
-            JsonNode row = "d".equals(op) ? payloadNode.path("before") : payloadNode.path("after");
+            // 条件只决定字段名，path() 调用只写一次（Sonar S9358）
+            JsonNode row = payloadNode.path("d".equals(op) ? "before" : "after");
             String id = row.path("id").asText();
             if (!"r".equals(op)) {
                 log.info("CDC 收到 binlog: table={}, op={}, id={}", table, op, id);
@@ -131,17 +137,25 @@ public class MysqlCdcService {
                 log.info("CDC 实时同步: table={}, op={}, id={}", table, op, id);
             }
             // 同时投递 Kafka，供“binlog → Kafka → 消费者”链路演示
-            if (properties.isViaKafka()) {
-                try {
-                    String payload = objectMapper.writeValueAsString(cdcEvent);
-                    kafkaTemplate.send(properties.getTopic(), id, payload)
-                            .get(1, TimeUnit.SECONDS);
-                } catch (Exception e) {
-                    log.warn("CDC 发 Kafka 失败（ES 已由直连写入）: {}", e.getMessage());
-                }
+            if (kafkaEnabled && properties.isViaKafka()) {
+                sendToKafka(id, cdcEvent);
             }
         } catch (Exception e) {
             log.warn("CDC 事件解析失败: {}", e.getMessage());
+        }
+    }
+
+    /** 投递 Kafka（独立方法，避免在 onChange 里嵌套 try；Sonar S1141） */
+    private void sendToKafka(String id, CdcEvent cdcEvent) {
+        try {
+            String payload = objectMapper.writeValueAsString(cdcEvent);
+            kafkaTemplate.send(properties.getTopic(), id, payload)
+                    .get(1, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.warn("CDC 发 Kafka 被中断");
+        } catch (Exception e) {
+            log.warn("CDC 发 Kafka 失败（ES 已由直连写入）: {}", e.getMessage());
         }
     }
 

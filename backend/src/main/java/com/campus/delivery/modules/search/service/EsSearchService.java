@@ -11,9 +11,11 @@ import com.campus.delivery.modules.search.document.KnowledgeDoc;
 import com.campus.delivery.modules.search.document.ShopDoc;
 import com.campus.delivery.modules.shop.entity.Shop;
 import com.campus.delivery.modules.shop.mapper.ShopMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.elasticsearch.core.ElasticsearchOperations;
 import org.springframework.data.elasticsearch.core.SearchHits;
@@ -21,6 +23,13 @@ import org.springframework.data.elasticsearch.core.query.StringQuery;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -49,6 +58,11 @@ public class EsSearchService {
     private final ShopMapper shopMapper;
     private final KnowledgeBaseMapper knowledgeBaseMapper;
 
+    @Value("${spring.elasticsearch.uris:http://localhost:9200}")
+    private String esUris;
+
+    private static final HttpClient HTTP_CLIENT = HttpClient.newHttpClient();
+
     public boolean enabled() {
         return properties.isEnabled();
     }
@@ -59,7 +73,7 @@ public class EsSearchService {
         }
         try {
             String filter = StringUtils.hasText(shopId)
-                    ? ",{\"term\":{\"shopId\":\"" + escape(shopId) + "\"}}"
+                    ? ",{\"term\":{\"shopId.keyword\":\"" + escape(shopId) + "\"}}"
                     : "";
             String json = "{\"bool\":{"
                     + "\"must\":[{\"multi_match\":{\"query\":" + quote(keyword.trim())
@@ -129,11 +143,91 @@ public class EsSearchService {
         return value.replaceAll("[^A-Za-z0-9_-]", "");
     }
 
+    /**
+     * 深分页：使用 ES search_after，避免 from/size 在 10000 条后报 max_result_window。
+     *
+     * <p>排序：相关度 desc → 月售 desc → id.keyword asc；首页 searchAfter 为空，
+     * 下一页把上一页返回的 nextSearchAfter 原样传回即可。返回仍然回表 MySQL。
+     */
+    public Map<String, Object> searchDishesAfter(String keyword, String shopId, int size, String searchAfter) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("list", List.of());
+        result.put("nextSearchAfter", null);
+        result.put("hasMore", false);
+        result.put("total", 0);
+        if (!enabled() || !StringUtils.hasText(keyword)) {
+            return result;
+        }
+        try {
+            int pageSize = Math.min(Math.max(size, 1), 100);
+            String filter = StringUtils.hasText(shopId)
+                    ? ",{\"term\":{\"shopId.keyword\":\"" + escape(shopId) + "\"}}"
+                    : "";
+            String sort = "\"sort\":[{\"_score\":\"desc\"},{\"monthlySales\":\"desc\"},{\"id.keyword\":\"asc\"}]";
+            String after = "";
+            if (StringUtils.hasText(searchAfter)) {
+                JsonNode node = objectMapper.readTree(searchAfter);
+                if (node.isArray() && node.size() == 3) {
+                    after = ",\"search_after\":" + node.toString();
+                }
+            }
+            String json = "{\"size\":" + pageSize + ","
+                    + "\"query\":{\"bool\":{"
+                    + "\"must\":[{\"multi_match\":{\"query\":" + quote(keyword.trim())
+                    + ",\"fields\":[\"dishName^3\",\"tags^2\",\"description\",\"ingredients\"],\"operator\":\"and\"}}],"
+                    + "\"filter\":[{\"term\":{\"status\":1}}" + filter + "]}}"
+                    + "," + sort + after + "}";
+
+            String uri = esUris.split(",")[0].trim();
+            HttpRequest request = HttpRequest.newBuilder(URI.create(uri + "/campus_dish/_search"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(json, StandardCharsets.UTF_8))
+                    .build();
+            HttpResponse<String> response = HTTP_CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() / 100 != 2) {
+                log.warn("ES 深分页查询失败: status={}, body={}", response.statusCode(),
+                        response.body().length() > 300 ? response.body().substring(0, 300) : response.body());
+                return result;
+            }
+            JsonNode root = objectMapper.readTree(response.body());
+            JsonNode hits = root.path("hits").path("hits");
+            List<String> ids = new ArrayList<>();
+            String next = null;
+            for (JsonNode hit : hits) {
+                String id = hit.path("_source").path("id").asText();
+                if (StringUtils.hasText(id)) {
+                    ids.add(id);
+                }
+                if (hit.path("sort").isArray()) {
+                    next = hit.path("sort").toString();
+                }
+            }
+            List<Dish> dishes = loadDishesByIds(ids);
+            result.put("list", dishes);
+            result.put("total", root.path("hits").path("total").path("value").asLong(0));
+            result.put("hasMore", hits.size() == pageSize && next != null);
+            result.put("nextSearchAfter", next);
+            return result;
+        } catch (Exception e) {
+            log.warn("ES 深分页查询失败，返回空结果: {}", e.getMessage());
+            return result;
+        }
+    }
+
+    /** 按 ID 顺序回表查菜品 */
+    private List<Dish> loadDishesByIds(List<String> ids) {
+        if (ids.isEmpty()) {
+            return List.of();
+        }
+        Map<String, Dish> byId = dishMapper.selectBatchIds(ids).stream()
+                .collect(Collectors.toMap(Dish::getId, Function.identity(), (a, b) -> a));
+        return ids.stream().map(byId::get).filter(Objects::nonNull).toList();
+    }
+
     /** 按 ES 命中顺序从数据库加载实体，避免 ES 文档字段与表结构漂移 */
     private <D, E> List<E> load(SearchHits<D> hits, Function<D, String> docId,
                                 Function<E, String> entityId,
-                                com.baomidou.mybatisplus.core.mapper.BaseMapper<E> mapper) {
-        List<String> ids = hits.getSearchHits().stream()
+                                com.baomidou.mybatisplus.core.mapper.BaseMapper<E> mapper) {        List<String> ids = hits.getSearchHits().stream()
                 .map(hit -> docId.apply(hit.getContent()))
                 .filter(Objects::nonNull)
                 .toList();

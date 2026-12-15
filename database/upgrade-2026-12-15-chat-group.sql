@@ -1,27 +1,29 @@
-﻿-- 缇よ亰锛氱兢 + 鎴愬憳 + 鏉冮檺锛?026-12-15锛?-- 鎴块棿 ID 绾﹀畾锛欸RP:{chat_group.id}锛涙秷鎭粛钀?chat_message锛坥rder_id 瀛樻埧闂?ID锛?
+-- 群聊：群 + 成员 + 权限（2026-12-15）
+-- 房间 ID 约定：GRP:{chat_group.id}；消息仍落 chat_message（order_id 存房间 ID）
 USE campus_ai_delivery;
 
 CREATE TABLE IF NOT EXISTS chat_group (
-  id          varchar(32)  NOT NULL COMMENT '缇D',
-  name        varchar(64)  NOT NULL COMMENT '缇ゅ悕',
-  owner_id    varchar(32)  NOT NULL COMMENT '缇や富 sys_user.id',
+  id          varchar(32)  NOT NULL COMMENT '群ID',
+  name        varchar(64)  NOT NULL COMMENT '群名',
+  owner_id    varchar(32)  NOT NULL COMMENT '群主 sys_user.id',
   create_time datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   KEY idx_group_owner (owner_id)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '缇よ亰';
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '群聊';
 
 CREATE TABLE IF NOT EXISTS chat_group_member (
-  id        varchar(32)  NOT NULL COMMENT '涓婚敭',
-  group_id  varchar(32)  NOT NULL COMMENT '缇D',
-  user_id   varchar(32)  NOT NULL COMMENT '鎴愬憳 sys_user.id',
-  role      varchar(16)  NOT NULL DEFAULT '' COMMENT '鍏ョ兢鏃剁殑瑙掕壊',
+  id        varchar(32)  NOT NULL COMMENT '主键',
+  group_id  varchar(32)  NOT NULL COMMENT '群ID',
+  user_id   varchar(32)  NOT NULL COMMENT '成员 sys_user.id',
+  `role`    varchar(16)  NOT NULL DEFAULT '' COMMENT '进群时的角色',
   join_time datetime     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
   UNIQUE KEY uk_group_user (group_id, user_id),
   KEY idx_member_user (user_id)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '缇ゆ垚鍛?;
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '群成员';
 
--- 鏉冮檺锛氭ā鍧?chat锛屾柟娉曞悕涓?ChatController 鏂规硶涓€鑷达紙AuthInterceptor 鎸?module.method 鏍￠獙锛?DELETE FROM sys_group_priv
+-- 权限：模块 chat，方法名与 ChatController 方法一致（AuthInterceptor 按 module.method 校验）
+DELETE FROM sys_group_priv
  WHERE module = 'chat'
    AND method IN ('createGroup', 'myGroups', 'groupCandidates', 'groupDetail',
                   'addGroupMembers', 'leaveGroup', 'supportRoom', 'read');

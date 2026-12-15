@@ -74,11 +74,11 @@ CREATE TABLE diet_profile (
 CREATE TABLE user_address (
     id           VARCHAR(32) NOT NULL COMMENT '地址ID',
     user_id      VARCHAR(32) NOT NULL COMMENT '关联 sys_user.id',
-    receiver     VARCHAR(50) NOT NULL COMMENT '收货人',
-    phone        VARCHAR(20) NOT NULL COMMENT '联系电话',
+    receiver     VARCHAR(255) NOT NULL COMMENT '收货人（AES-GCM 密文）',
+    phone        VARCHAR(255) NOT NULL COMMENT '联系电话（AES-GCM 密文）',
     campus_area  VARCHAR(100)         DEFAULT NULL COMMENT '校区/园区',
     building     VARCHAR(100)         DEFAULT NULL COMMENT '宿舍楼/教学楼',
-    detail       VARCHAR(255)         DEFAULT NULL COMMENT '详细地址',
+    detail       VARCHAR(500)         DEFAULT NULL COMMENT '详细地址（AES-GCM 密文）',
     is_default   TINYINT     NOT NULL DEFAULT 0 COMMENT '是否默认：0否 1是',
     create_time  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     update_time  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
@@ -592,6 +592,28 @@ CREATE TABLE chat_satisfaction (
     create_time DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     PRIMARY KEY (room_id)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='客服满意度评价表';
+
+-- 群聊
+CREATE TABLE chat_group (
+    id          VARCHAR(32)  NOT NULL COMMENT '群ID',
+    name        VARCHAR(64)  NOT NULL COMMENT '群名',
+    owner_id    VARCHAR(32)  NOT NULL COMMENT '群主 sys_user.id',
+    create_time DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_group_owner (owner_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='群聊表';
+
+-- 群成员
+CREATE TABLE chat_group_member (
+    id        VARCHAR(32)  NOT NULL COMMENT '主键',
+    group_id  VARCHAR(32)  NOT NULL COMMENT '群ID',
+    user_id   VARCHAR(32)  NOT NULL COMMENT '成员 sys_user.id',
+    `role`    VARCHAR(16)  NOT NULL DEFAULT '' COMMENT '进群时的角色',
+    join_time DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_group_user (group_id, user_id),
+    KEY idx_member_user (user_id)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='群成员表';
 
 -- 客服知识库表
 CREATE TABLE knowledge_base (

@@ -1,6 +1,7 @@
 package com.campus.delivery.modules.dish.controller;
 
 import com.campus.delivery.common.api.Result;
+import com.campus.delivery.common.crypto.DecryptParam;
 import com.campus.delivery.common.exception.BusinessException;
 import com.campus.delivery.common.util.DishCoverGenerator;
 import com.campus.delivery.modules.dish.entity.Dish;
@@ -19,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 菜品浏览接口（公开）。主责：成员2，使用方：成员1（学生端）。
@@ -37,9 +39,19 @@ public class DishController {
         return Result.ok(dishService.getDetail(id));
     }
 
-    @Operation(summary = "菜品关键词检索", description = "AI 语义搜索的降级兜底方案")
+    @Operation(summary = "菜品关键词检索（deep pagination）",
+            description = "ES search_after 深分页：首页不传 searchAfter，下一页传上一页的 nextSearchAfter")
+    @GetMapping("/search/after")
+    public Result<Map<String, Object>> searchAfter(@RequestParam String keyword,
+                                                   @RequestParam(required = false) String shopId,
+                                                   @RequestParam(defaultValue = "10") int size,
+                                                   @RequestParam(required = false) String searchAfter) {
+        return Result.ok(dishService.searchAfter(keyword, shopId, size, searchAfter));
+    }
+
+    @Operation(summary = "菜品关键词检索", description = "AI 语义搜索的降级兜底方案；keyword 支持 @DecryptParam 解密")
     @GetMapping("/search")
-    public Result<List<Dish>> search(@RequestParam String keyword,
+    public Result<List<Dish>> search(@DecryptParam("keyword") String keyword,
                                      @RequestParam(required = false) String shopId,
                                      @RequestParam(defaultValue = "20") int limit) {
         return Result.ok(dishService.searchByKeyword(keyword, shopId, limit));
