@@ -68,6 +68,19 @@ export function listSupportRooms() {
   return get<SupportSession[]>('/chat/support/rooms')
 }
 
+/** 管理端：进行中的订单群聊（客服介入入口） */
+export interface OrderRoom {
+  roomId: string
+  orderNo: string
+  statusDesc: string
+  lastContent: string
+  lastTime: string
+}
+
+export function supportOrderRooms() {
+  return get<OrderRoom[]>('/chat/support/order-rooms')
+}
+
 /** 未读汇总：total 总数 + rooms 每个会话未读数 */
 export interface UnreadSummary {
   total: number

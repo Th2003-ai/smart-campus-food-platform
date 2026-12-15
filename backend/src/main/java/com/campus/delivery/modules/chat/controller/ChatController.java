@@ -128,6 +128,14 @@ public class ChatController {
 
     // ============================ 群聊 ============================
 
+    /** 管理端：进行中的订单群聊（客服可直接介入） */
+    @Operation(summary = "订单群聊列表（管理端）", description = "最近有消息的订单会话，点进去即可客服介入")
+    @RequiresRole("ADMIN")
+    @GetMapping("/support/order-rooms")
+    public Result<List<Map<String, Object>>> orderRooms() {
+        return Result.ok(chatService.recentOrderRooms());
+    }
+
     /** 我的群聊列表（含最后一条消息与未读数） */
     @Operation(summary = "我的群聊", description = "返回我加入的群，按最后一条消息时间倒序")
     @GetMapping("/groups")

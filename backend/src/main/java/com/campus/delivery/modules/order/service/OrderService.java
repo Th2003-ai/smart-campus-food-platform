@@ -318,6 +318,7 @@ public class OrderService {
         orderTimeoutQueue.enqueue(order.getId());
 
         log.info("订单创建成功: orderNo={}, userId={}, amount={}", order.getOrderNo(), userId, order.getTotalAmount());
+        orderNotifyHandler.systemMessage(order.getId(), systemChatTip(OrderStatus.PENDING_ACCEPT));
         return buildOrderVO(order, orderItems);
     }
 
@@ -706,6 +707,9 @@ public class OrderService {
         if (order.getRiderId() != null) {
             orderNotifyHandler.sendToUser(order.getRiderId(), "ORDER_STATUS", payload);
         }
+        // 状态变化自动在订单群聊里留一条系统消息（学生 / 商家 / 骑手 / 客服都看得到）
+        orderNotifyHandler.systemMessage(order.getId(),
+                systemChatTip(OrderStatus.of(order.getOrderStatus())));
     }
 
     private Map<String, Object> statusPayload(Order order) {
@@ -715,6 +719,28 @@ public class OrderService {
         payload.put("status", order.getOrderStatus());
         payload.put("statusDesc", OrderStatus.of(order.getOrderStatus()).getDesc());
         return payload;
+    }
+
+    /** 订单状态 -> 群聊里的系统提示文案（外卖平台惯例） */
+    private String systemChatTip(OrderStatus status) {
+        switch (status) {
+            case PENDING_ACCEPT:
+                return "订单已提交，正在等待商家接单";
+            case PREPARING:
+                return "商家已接单，正在为您备餐";
+            case PENDING_PICKUP:
+                return "餐品已备好，等待骑手取餐";
+            case DELIVERING:
+                return "骑手已取餐，正在配送途中";
+            case FINISHED:
+                return "订单已送达，感谢您的使用";
+            case CANCELED:
+                return "订单已取消";
+            case APPEALING:
+                return "用户发起申诉，客服将介入处理";
+            default:
+                return "订单状态更新为：" + status.getDesc();
+        }
     }
 
     // ------------------------------------------------------------------

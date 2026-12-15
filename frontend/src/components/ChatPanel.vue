@@ -11,7 +11,7 @@
         v-for="msg in messages"
         :key="msg.id"
         class="msg"
-        :class="{ mine: isMine(msg) }"
+        :class="{ mine: isMine(msg), system: msg.msgType === 3 }"
       >
         <div class="avatar" :class="msg.fromRole?.toLowerCase()">{{ avatarText(msg) }}</div>
         <div class="bubble-wrap">
@@ -25,6 +25,7 @@
           <div v-if="msg.recalled === 1" class="bubble recalled">
             {{ isMine(msg) ? '你撤回了一条消息' : '对方撤回了一条消息' }}
           </div>
+          <div v-else-if="msg.msgType === 3" class="bubble bubble-system">{{ msg.content }}</div>
           <div v-else-if="msg.msgType === 2" class="bubble bubble-img">
             <el-image
               :src="fileDownloadUrl(msg.content)"
@@ -189,7 +190,8 @@ const ROLE_TEXT: Record<string, string> = {
   STUDENT: '学生',
   MERCHANT: '商户',
   RIDER: '骑手',
-  ADMIN: '客服'
+  ADMIN: '客服',
+  SYSTEM: '系统'
 }
 
 function isMine(msg: ChatMessage) {
@@ -197,6 +199,9 @@ function isMine(msg: ChatMessage) {
 }
 
 function nameOf(msg: ChatMessage) {
+  if (msg.fromRole === 'SYSTEM') {
+    return '系统'
+  }
   if (msg.fromRole === 'ADMIN') {
     return '客服'
   }
@@ -570,5 +575,23 @@ onUnmounted(() => {
 }
 .input-row :deep(.el-textarea) {
   flex: 1;
+}
+.msg.system {
+  justify-content: center;
+}
+.msg.system .avatar,
+.msg.system .meta,
+.msg.system .read-state {
+  display: none;
+}
+.msg.system .bubble-wrap {
+  max-width: 88%;
+}
+.bubble-system {
+  background: transparent;
+  color: #8a8f99;
+  font-size: 12px;
+  padding: 2px 10px;
+  text-align: center;
 }
 </style>

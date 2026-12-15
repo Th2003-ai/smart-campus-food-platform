@@ -151,6 +151,18 @@ public class OrderNotifyHandler extends TextWebSocketHandler {
         }
     }
 
+    /** 业务事件写一条系统消息并推给会话各方（下单 / 接单 / 配送 / 送达） */
+    public void systemMessage(String roomId, String content) {
+        try {
+            ChatMessage message = chatService.systemMessage(roomId, content);
+            if (message != null) {
+                pushChat(roomId, message);
+            }
+        } catch (Exception e) {
+            log.warn("系统消息发送失败: roomId={}, err={}", roomId, e.getMessage());
+        }
+    }
+
     /** 通知会话各方：某条消息被撤回 */
     public void pushRecall(String roomId, String messageId) {
         Map<String, Object> data = new java.util.LinkedHashMap<>();
