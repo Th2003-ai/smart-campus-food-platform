@@ -189,7 +189,8 @@ public class OperationLogAspect {
                 continue;
             }
             String name = names != null && i < names.length ? names[i] : "arg" + i;
-            params.put(name, mask(toSerializable(arg)));
+            // 参数名本身命中敏感词时直接打码，覆盖 @RequestParam 形式传入的密码等单值参数
+            params.put(name, isSensitive(name) ? "***" : mask(toSerializable(arg)));
         }
         return params;
     }

@@ -143,6 +143,8 @@ campus:
   oplog:
     enabled: ${OPLOG_ENABLED:true}
     exclude-modules: ${OPLOG_EXCLUDE_MODULES:file,chat,cart}
+    # 操作日志保留天数，定时任务每天凌晨按此清理，最少保留 7 天
+    retention-days: ${OPLOG_RETENTION_DAYS:30}
 
 # ---------------------------------------------------------------------
 # 敏感值加密（Jasypt）

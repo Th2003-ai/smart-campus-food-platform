@@ -10,7 +10,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Async;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -35,6 +37,9 @@ public class OperationLogService {
 
     private final OperationLogMapper operationLogMapper;
     private final ObjectMapper objectMapper;
+
+    @Value("${campus.oplog.retention-days:30}")
+    private int retentionDays;
 
     /**
      * 异步写入操作日志。
@@ -103,12 +108,33 @@ public class OperationLogService {
         return entry == null ? null : toView(entry);
     }
 
-    /** 清理指定天数之前的日志，返回删除条数；最少保留 7 天 */
+    /** 清理指定天数之前的日志，返回删除条数；最少保留 7 天，分批删除避免长时间锁表 */
     public int cleanBefore(int beforeDays) {
         int days = Math.max(beforeDays, 7);
-        LambdaQueryWrapper<OperationLog> wrapper = new LambdaQueryWrapper<>();
-        wrapper.lt(OperationLog::getCreateTime, LocalDateTime.now().minusDays(days));
-        return operationLogMapper.delete(wrapper);
+        LocalDateTime deadline = LocalDateTime.now().minusDays(days);
+        int total = 0;
+        while (true) {
+            LambdaQueryWrapper<OperationLog> wrapper = new LambdaQueryWrapper<>();
+            wrapper.lt(OperationLog::getCreateTime, deadline).last("LIMIT 1000");
+            int deleted = operationLogMapper.delete(wrapper);
+            total += deleted;
+            if (deleted < 1000) {
+                return total;
+            }
+        }
+    }
+
+    /** 每天凌晨自动清理过期日志，不再依赖管理员手动点击 */
+    @Scheduled(cron = "0 30 3 * * ?")
+    public void autoClean() {
+        try {
+            int deleted = cleanBefore(retentionDays);
+            if (deleted > 0) {
+                log.info("操作日志定时清理完成，删除 {} 条，保留 {} 天", deleted, retentionDays);
+            }
+        } catch (Exception e) {
+            log.warn("操作日志定时清理失败", e);
+        }
     }
 
     private OperationLogView toView(OperationLog entry) {
