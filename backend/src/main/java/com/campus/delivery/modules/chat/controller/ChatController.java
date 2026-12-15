@@ -13,8 +13,10 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -32,11 +34,17 @@ public class ChatController {
     private final ChatService chatService;
     private final OrderNotifyHandler orderNotifyHandler;
 
-    /** 拉取聊天记录（订单会话：仅参与者；客服会话：本人或管理员） */
+    /**
+     * 拉取聊天记录（订单会话：仅参与者；客服会话：本人或管理员）。
+     *
+     * <p>{@code afterId} 用于断线重连后的增量补齐：传客户端已有的最后一条消息 ID，
+     * 只返回它之后的消息；不传则返回最近 HISTORY_LIMIT 条。
+     */
     @Operation(summary = "聊天记录", description = "roomId 可以是订单ID，也可以是客服会话ID（SUPPORT:用户ID）")
     @GetMapping("/{roomId}/messages")
-    public Result<List<ChatMessage>> history(@PathVariable String roomId) {
-        return Result.ok(chatService.history(roomId, UserContext.getUserId(), UserContext.getRole()));
+    public Result<List<ChatMessage>> history(@PathVariable String roomId,
+                                            @RequestParam(required = false) String afterId) {
+        return Result.ok(chatService.history(roomId, UserContext.getUserId(), UserContext.getRole(), afterId));
     }
 
     /** 我的客服会话房间（学生/商户/骑手都可用） */
@@ -113,6 +121,73 @@ public class ChatController {
         ChatMessage message = chatService.send(
                 roomId, UserContext.getUserId(), UserContext.getRole(),
                 body.get("content"), msgType);
+        // 兜底发送同样要实时送达，否则对方只能刷新页面才看得到
+        orderNotifyHandler.pushChat(roomId, message);
         return Result.ok(message);
+    }
+
+    // ============================ 群聊 ============================
+
+    /** 我的群聊列表（含最后一条消息与未读数） */
+    @Operation(summary = "我的群聊", description = "返回我加入的群，按最后一条消息时间倒序")
+    @GetMapping("/groups")
+    public Result<List<Map<String, Object>>> myGroups() {
+        return Result.ok(chatService.myGroups(UserContext.getUserId()));
+    }
+
+    /** 建群候选人 */
+    @Operation(summary = "建群候选人", description = "除自己外的用户，可按账号或昵称搜索")
+    @GetMapping("/groups/candidates")
+    public Result<List<Map<String, Object>>> groupCandidates(
+            @RequestParam(required = false) String keyword) {
+        return Result.ok(chatService.groupCandidates(UserContext.getUserId(), keyword));
+    }
+
+    /** 建群：body {name, memberIds:[...]}，创建者自动入群 */
+    @Operation(summary = "建群", description = "body: {name:群名, memberIds:[用户ID...]}，最多 50 人")
+    @PostMapping("/groups")
+    public Result<Map<String, Object>> createGroup(@RequestBody Map<String, Object> body) {
+        String name = body.get("name") == null ? "" : String.valueOf(body.get("name"));
+        List<String> memberIds = new ArrayList<>();
+        if (body.get("memberIds") instanceof List<?> raw) {
+            for (Object item : raw) {
+                if (item != null) {
+                    memberIds.add(String.valueOf(item));
+                }
+            }
+        }
+        return Result.ok(chatService.createGroup(UserContext.getUserId(), name, memberIds));
+    }
+
+    /** 群详情（成员列表） */
+    @Operation(summary = "群详情", description = "仅群成员可见")
+    @GetMapping("/groups/{roomId}")
+    public Result<Map<String, Object>> groupDetail(@PathVariable String roomId) {
+        return Result.ok(chatService.groupDetail(roomId, UserContext.getUserId()));
+    }
+
+    /** 拉人进群：body {userIds:[...]} */
+    @Operation(summary = "拉人进群", description = "body: {userIds:[用户ID...]}，群成员都可拉人")
+    @PostMapping("/groups/{roomId}/members")
+    public Result<Void> addGroupMembers(@PathVariable String roomId,
+                                        @RequestBody Map<String, Object> body) {
+        List<String> userIds = new ArrayList<>();
+        if (body.get("userIds") instanceof List<?> raw) {
+            for (Object item : raw) {
+                if (item != null) {
+                    userIds.add(String.valueOf(item));
+                }
+            }
+        }
+        chatService.addMembers(roomId, UserContext.getUserId(), userIds);
+        return Result.ok();
+    }
+
+    /** 退群（群主退出自动转让或解散） */
+    @Operation(summary = "退群", description = "群主退出时自动转让给最早入群的成员，最后一人退出即解散")
+    @PostMapping("/groups/{roomId}/leave")
+    public Result<Void> leaveGroup(@PathVariable String roomId) {
+        chatService.leaveGroup(roomId, UserContext.getUserId());
+        return Result.ok();
     }
 }

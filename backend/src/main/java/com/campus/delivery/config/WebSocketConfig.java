@@ -65,6 +65,9 @@ public class WebSocketConfig implements WebSocketConfigurer {
             }
             attributes.put("userId", loginUser.getUserId());
             attributes.put("role", loginUser.getRole());
+            // 长连接不随 REST 拦截器失效，这里记下 token 绝对过期时间，供发送/心跳时校验
+            long remain = jwtUtils.getRemainingSeconds(tokens.get(0));
+            attributes.put("expireAt", System.currentTimeMillis() + Math.max(remain, 0L) * 1000L);
             return true;
         }
 

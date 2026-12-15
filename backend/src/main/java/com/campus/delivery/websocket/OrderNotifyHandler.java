@@ -77,6 +77,12 @@ public class OrderNotifyHandler extends TextWebSocketHandler {
 
     @Override
     protected void handleTextMessage(WebSocketSession session, TextMessage message) {
+        // 连接建立后 token 仍会到期：心跳与发消息前统一校验，过期就断开并让前端重新登录
+        if (tokenExpired(session)) {
+            sendText(session, buildPayload("TOKEN_EXPIRED", Map.of("message", "登录已过期，请重新登录")));
+            closeQuietly(session);
+            return;
+        }
         String payload = message.getPayload();
         // 客户端心跳：回复 pong，并用心跳续期骑手在线状态
         if ("ping".equals(payload)) {
@@ -91,6 +97,15 @@ public class OrderNotifyHandler extends TextWebSocketHandler {
         if (payload.startsWith("{")) {
             handleChatMessage(session, payload);
         }
+    }
+
+    /** 握手时记下的 token 过期时间是否已过（缺省视为未过期，兼容旧连接） */
+    private boolean tokenExpired(WebSocketSession session) {
+        Object expireAt = session.getAttributes().get("expireAt");
+        if (!(expireAt instanceof Long millis)) {
+            return false;
+        }
+        return System.currentTimeMillis() > millis;
     }
 
     /**

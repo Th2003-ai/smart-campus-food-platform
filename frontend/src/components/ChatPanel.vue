@@ -109,6 +109,82 @@ const fileInput = ref<HTMLInputElement | null>(null)
 let socket: OrderSocket | null = null
 let readTimer: ReturnType<typeof setInterval> | null = null
 
+/** 断网时暂存未发出的消息，连接恢复后自动补发（按房间隔离） */
+const PENDING_KEY = 'campus_chat_pending'
+const PENDING_MAX = 50
+let flushing = false
+
+interface PendingItem {
+  roomId: string
+  content: string
+  msgType: number
+}
+
+function readPending(): PendingItem[] {
+  try {
+    const raw = localStorage.getItem(PENDING_KEY)
+    const list = raw ? JSON.parse(raw) : []
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
+
+function writePending(list: PendingItem[]) {
+  try {
+    // 只保留最近 PENDING_MAX 条，避免离线太久把本地存储塞满
+    localStorage.setItem(PENDING_KEY, JSON.stringify(list.slice(-PENDING_MAX)))
+  } catch {
+    // 本地存储不可用（隐私模式）时忽略，不影响正常发送
+  }
+}
+
+function enqueuePending(content: string, msgType = 1) {
+  const list = readPending()
+  list.push({ roomId: props.roomId, content, msgType })
+  writePending(list)
+}
+
+/** 按提交顺序补发本房间的暂存消息；仍发不出去就留在队列里等下次重连 */
+async function flushPending() {
+  if (!props.roomId || flushing) {
+    return
+  }
+  flushing = true
+  try {
+    for (;;) {
+      const list = readPending()
+      const item = list.find((x) => x.roomId === props.roomId)
+      if (!item) {
+        return
+      }
+      try {
+        const saved = await sendMessage(item.roomId, item.content, item.msgType)
+        append(saved)
+      } catch {
+        return
+      }
+      writePending(list.filter((x) => x !== item))
+    }
+  } finally {
+    flushing = false
+  }
+}
+
+/** 重连后只拉增量（用最后一条消息 ID 作锚点），不重复拉整段历史 */
+async function syncNew() {
+  const last = messages.value[messages.value.length - 1]
+  if (!props.roomId || !last) {
+    return
+  }
+  try {
+    const list = await listMessages(props.roomId, last.id)
+    list.forEach((m) => append(m))
+  } catch {
+    // 增量失败不打断用户，等下次重连再补
+  }
+}
+
 const ROLE_TEXT: Record<string, string> = {
   STUDENT: '学生',
   MERCHANT: '商户',
@@ -218,17 +294,24 @@ async function send() {
     }
     content.value = ''
   } catch {
-    ElMessage.error('发送失败，请稍后重试')
+    // 断网或后端不可用：先落本地队列，连接恢复后自动补发，避免消息丢失
+    enqueuePending(text)
+    ElMessage.warning('网络不可用，消息已暂存，恢复后自动发送')
   } finally {
     sending.value = false
   }
 }
 
 async function sendImage(fileId: string) {
-  const sent = socket?.send('CHAT', { orderId: props.roomId, content: fileId, msgType: 2 })
-  if (!sent) {
-    const saved = await sendMessage(props.roomId, fileId, 2)
-    append(saved)
+  try {
+    const sent = socket?.send('CHAT', { orderId: props.roomId, content: fileId, msgType: 2 })
+    if (!sent) {
+      const saved = await sendMessage(props.roomId, fileId, 2)
+      append(saved)
+    }
+  } catch {
+    enqueuePending(fileId, 2)
+    ElMessage.warning('网络不可用，图片已暂存，恢复后自动发送')
   }
 }
 
@@ -289,6 +372,10 @@ function connect() {
   socket.on('CHAT_ERROR', (data: { message?: string }) => {
     ElMessage.warning(data?.message || '消息发送失败')
   })
+  socket.on('OPEN', () => {
+    // 重连成功：先补拉断线期间的消息，再补发本地暂存的消息
+    syncNew().then(flushPending)
+  })
   socket.on('CHAT_RECALL', (data: { messageId: string }) => {
     const target = messages.value.find((m) => m.id === data?.messageId)
     if (target) {
@@ -301,6 +388,7 @@ function connect() {
 onMounted(() => {
   load()
   connect()
+  flushPending()
   readTimer = setInterval(refreshReadStates, 10000)
 })
 

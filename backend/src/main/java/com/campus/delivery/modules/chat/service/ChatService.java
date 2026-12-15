@@ -4,10 +4,14 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.campus.delivery.common.api.ResultCode;
 import com.campus.delivery.common.exception.BusinessException;
+import com.campus.delivery.modules.chat.entity.ChatGroup;
+import com.campus.delivery.modules.chat.entity.ChatGroupMember;
 import com.campus.delivery.modules.chat.entity.ChatMessage;
 import com.campus.delivery.modules.chat.entity.ChatRead;
 import com.campus.delivery.modules.chat.entity.ChatSatisfaction;
 import com.campus.delivery.modules.chat.entity.ChatSession;
+import com.campus.delivery.modules.chat.mapper.ChatGroupMapper;
+import com.campus.delivery.modules.chat.mapper.ChatGroupMemberMapper;
 import com.campus.delivery.modules.chat.mapper.ChatMessageMapper;
 import com.campus.delivery.modules.chat.mapper.ChatReadMapper;
 import com.campus.delivery.modules.chat.mapper.ChatSatisfactionMapper;
@@ -24,12 +28,16 @@ import com.campus.delivery.modules.user.entity.SysUser;
 import com.campus.delivery.modules.user.mapper.SysUserMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -57,6 +65,25 @@ public class ChatService {
     /** 客服会话房间前缀：SUPPORT:{userId}（用户与客服一对一） */
     private static final String SUPPORT_PREFIX = "SUPPORT:";
 
+    /** 群聊房间前缀：GRP:{群ID} */
+    private static final String GROUP_PREFIX = "GRP:";
+
+    /** 单群人数上限 */
+    private static final int MAX_GROUP_MEMBER = 50;
+
+    /** 未读数缓存：cache:chat:unread:{roomId}:{userId} */
+    private static final String CACHE_UNREAD = "cache:chat:unread:";
+
+    /** 最新一条消息缓存：cache:chat:last:{roomId} */
+    private static final String CACHE_LAST = "cache:chat:last:";
+
+    private static final Duration CACHE_TTL = Duration.ofMinutes(5);
+
+    private static final com.fasterxml.jackson.databind.ObjectMapper MAPPER =
+            new com.fasterxml.jackson.databind.ObjectMapper()
+                    .registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule())
+                    .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+
     private final ChatMessageMapper chatMessageMapper;
     private final ChatReadMapper chatReadMapper;
     private final ChatSessionMapper chatSessionMapper;
@@ -66,6 +93,10 @@ public class ChatService {
     private final MerchantMapper merchantMapper;
     private final RiderMapper riderMapper;
     private final SysUserMapper sysUserMapper;
+    private final ChatGroupMapper chatGroupMapper;
+    private final ChatGroupMemberMapper chatGroupMemberMapper;
+    /** 未读数与最新消息缓存；Redis 不可用时自动退化查库 */
+    private final StringRedisTemplate redisTemplate;
 
     // ============================ 客服会话 ============================
 
@@ -151,6 +182,9 @@ public class ChatService {
      * <p>只认订单上的三方，管理员与陌生人不在其中——这样即使拿到订单ID也读不到别人聊天。
      */
     public Set<String> participants(String orderId) {
+        if (isGroupRoom(orderId)) {
+            return groupMembers(orderId);
+        }
         Order order = orderMapper.selectById(orderId);
         if (order == null) {
             throw new BusinessException(ResultCode.NOT_FOUND);
@@ -185,14 +219,37 @@ public class ChatService {
 
     /** 拉取聊天记录（订单会话：仅参与者；客服会话：本人或管理员） */
     public List<ChatMessage> history(String roomId, String userId, String role) {
+        return history(roomId, userId, role, null);
+    }
+
+    /**
+     * 拉取聊天记录，支持断线重连后的增量补齐。
+     *
+     * <p>{@code afterId} 为客户端已有的最后一条消息 ID，只返回它之后的消息；
+     * 为空时返回最近 {@link #HISTORY_LIMIT} 条——先按时间倒序取最新 N 条再翻转成正序，
+     * 这样消息总量超过 100 条后不会永远只看到最早那段。
+     */
+    public List<ChatMessage> history(String roomId, String userId, String role, String afterId) {
         if (!StringUtils.hasText(roomId) || !StringUtils.hasText(userId)) {
             throw new BusinessException(ResultCode.PARAM_ERROR);
         }
         requireAccess(roomId, userId, role);
-        List<ChatMessage> list = chatMessageMapper.selectList(Wrappers.<ChatMessage>lambdaQuery()
-                .eq(ChatMessage::getOrderId, roomId)
-                .orderByAsc(ChatMessage::getCreateTime)
+        LambdaQueryWrapper<ChatMessage> wrapper = Wrappers.<ChatMessage>lambdaQuery()
+                .eq(ChatMessage::getOrderId, roomId);
+        if (StringUtils.hasText(afterId)) {
+            ChatMessage anchor = chatMessageMapper.selectById(afterId);
+            if (anchor != null && roomId.equals(anchor.getOrderId())) {
+                // 同一毫秒可能有多条，用 >= 再按 ID 去重，避免边界漏消息
+                wrapper.ge(ChatMessage::getCreateTime, anchor.getCreateTime());
+            }
+        }
+        List<ChatMessage> list = chatMessageMapper.selectList(wrapper
+                .orderByDesc(ChatMessage::getCreateTime)
                 .last("LIMIT " + HISTORY_LIMIT));
+        Collections.reverse(list);
+        if (StringUtils.hasText(afterId)) {
+            list.removeIf(m -> afterId.equals(m.getId()));
+        }
         markReadStatus(list, roomId);
         return list;
     }
@@ -306,6 +363,9 @@ public class ChatService {
         message.setContent(text);
         message.setCreateTime(LocalDateTime.now());
         chatMessageMapper.insert(message);
+        // 新消息让本会话的「最新一条」与各方未读数缓存失效
+        evict(CACHE_LAST + orderId);
+        participants(orderId).forEach(pid -> evict(CACHE_UNREAD + orderId + ":" + pid));
         log.info("聊天消息: orderId={}, from={}({}), type={}, len={}",
                 orderId, fromUserId, fromRole, type, text.length());
         return message;
@@ -336,11 +396,35 @@ public class ChatService {
 
     // ============================ 未读数 ============================
 
-    /** 单会话未读数：排除自己发的消息 */
+    /**
+     * 单会话未读数：排除自己发的消息。
+     *
+     * <p>先读 Redis（TTL 5 分钟），发消息与标记已读时主动清掉相关键，
+     * 这样导航角标反复轮询不会每次都 count 一次消息表。
+     */
     public long unread(String roomId, String userId) {
         if (!StringUtils.hasText(roomId) || !StringUtils.hasText(userId)) {
             return 0L;
         }
+        String key = CACHE_UNREAD + roomId + ":" + userId;
+        try {
+            String cached = redisTemplate.opsForValue().get(key);
+            if (cached != null) {
+                return Long.parseLong(cached);
+            }
+        } catch (Exception e) {
+            log.debug("读未读缓存失败: roomId={}, err={}", roomId, e.getMessage());
+        }
+        long count = countUnread(roomId, userId);
+        try {
+            redisTemplate.opsForValue().set(key, String.valueOf(count), CACHE_TTL);
+        } catch (Exception e) {
+            log.debug("写未读缓存失败: roomId={}, err={}", roomId, e.getMessage());
+        }
+        return count;
+    }
+
+    private long countUnread(String roomId, String userId) {
         ChatRead read = chatReadMapper.selectOne(new LambdaQueryWrapper<ChatRead>()
                 .eq(ChatRead::getUserId, userId)
                 .eq(ChatRead::getRoomId, roomId));
@@ -373,6 +457,8 @@ public class ChatService {
             read.setLastReadTime(LocalDateTime.now());
             chatReadMapper.updateById(read);
         }
+        // 已读后未读数归零，缓存直接失效，别等 TTL
+        evict(CACHE_UNREAD + roomId + ":" + userId);
     }
 
     /**
@@ -484,6 +570,7 @@ public class ChatService {
     private Set<String> candidateRooms(String userId, String role) {
         Set<String> rooms = new LinkedHashSet<>();
         rooms.add(SUPPORT_PREFIX + userId);
+        rooms.addAll(myGroupRoomIds(userId));
         String current = role == null ? "" : role.toUpperCase();
         if ("STUDENT".equals(current)) {
             orderMapper.selectList(new LambdaQueryWrapper<Order>()
@@ -526,5 +613,246 @@ public class ChatService {
                     .forEach(message -> rooms.add(message.getOrderId()));
         }
         return rooms;
+    }
+
+    // ============================ 群聊 ============================
+
+    /** 是否群聊房间 */
+    public boolean isGroupRoom(String roomId) {
+        return roomId != null && roomId.startsWith(GROUP_PREFIX);
+    }
+
+    private String groupRoomId(String groupId) {
+        return GROUP_PREFIX + groupId;
+    }
+
+    /** 群成员（sys_user.id 集合），非成员拿不到任何内容 */
+    public Set<String> groupMembers(String roomId) {
+        if (!isGroupRoom(roomId)) {
+            return Collections.emptySet();
+        }
+        String groupId = roomId.substring(GROUP_PREFIX.length());
+        Set<String> ids = new LinkedHashSet<>();
+        chatGroupMemberMapper.selectList(new LambdaQueryWrapper<ChatGroupMember>()
+                        .eq(ChatGroupMember::getGroupId, groupId))
+                .forEach(member -> ids.add(member.getUserId()));
+        return ids;
+    }
+
+    /** 我加入的群房间（最多 100 个） */
+    private List<String> myGroupRoomIds(String userId) {
+        if (!StringUtils.hasText(userId)) {
+            return Collections.emptyList();
+        }
+        List<String> rooms = new ArrayList<>();
+        chatGroupMemberMapper.selectList(new LambdaQueryWrapper<ChatGroupMember>()
+                        .eq(ChatGroupMember::getUserId, userId)
+                        .orderByDesc(ChatGroupMember::getJoinTime)
+                        .last("LIMIT 100"))
+                .forEach(member -> rooms.add(groupRoomId(member.getGroupId())));
+        return rooms;
+    }
+
+    /** 我的群列表：群名、成员数、最后一条消息、未读数（未读走 Redis 缓存） */
+    public List<Map<String, Object>> myGroups(String userId) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (String roomId : myGroupRoomIds(userId)) {
+            ChatGroup group = chatGroupMapper.selectById(roomId.substring(GROUP_PREFIX.length()));
+            if (group == null) {
+                continue;
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("roomId", roomId);
+            item.put("name", group.getName());
+            item.put("ownerId", group.getOwnerId());
+            item.put("memberCount", groupMembers(roomId).size());
+            ChatMessage last = lastMessage(roomId);
+            item.put("lastContent", last == null ? "" : last.getContent());
+            item.put("lastTime", last == null ? null : last.getCreateTime());
+            item.put("unread", unread(roomId, userId));
+            result.add(item);
+        }
+        result.sort(Comparator.comparing(
+                (Map<String, Object> m) -> (LocalDateTime) m.get("lastTime"),
+                Comparator.nullsLast(Comparator.reverseOrder())));
+        return result;
+    }
+
+    /** 群详情：群名 + 成员昵称 */
+    public Map<String, Object> groupDetail(String roomId, String userId) {
+        requireAccess(roomId, userId, null);
+        ChatGroup group = chatGroupMapper.selectById(roomId.substring(GROUP_PREFIX.length()));
+        if (group == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND);
+        }
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("roomId", roomId);
+        result.put("name", group.getName());
+        result.put("ownerId", group.getOwnerId());
+        List<Map<String, Object>> members = new ArrayList<>();
+        for (String memberId : groupMembers(roomId)) {
+            SysUser user = sysUserMapper.selectById(memberId);
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("userId", memberId);
+            m.put("name", user == null ? memberId
+                    : (StringUtils.hasText(user.getNickname()) ? user.getNickname() : user.getUsername()));
+            m.put("role", user == null ? "" : user.getRole());
+            members.add(m);
+        }
+        result.put("members", members);
+        return result;
+    }
+
+    /** 建群候选人（除去自己，最多 100 个，可按账号/昵称搜） */
+    public List<Map<String, Object>> groupCandidates(String userId, String keyword) {
+        LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<SysUser>()
+                .ne(SysUser::getId, userId);
+        if (StringUtils.hasText(keyword)) {
+            wrapper.and(w -> w.like(SysUser::getUsername, keyword)
+                    .or().like(SysUser::getNickname, keyword));
+        }
+        wrapper.last("LIMIT 100");
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (SysUser user : sysUserMapper.selectList(wrapper)) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("userId", user.getId());
+            item.put("username", user.getUsername());
+            item.put("nickname", user.getNickname());
+            item.put("role", user.getRole());
+            result.add(item);
+        }
+        return result;
+    }
+
+    /** 建群：创建者自动入群，成员去重，最多 50 人 */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> createGroup(String ownerId, String name, List<String> memberIds) {
+        if (!StringUtils.hasText(ownerId) || !StringUtils.hasText(name)) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "群名不能为空");
+        }
+        String groupName = name.trim();
+        if (groupName.length() > 32) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "群名不能超过 32 字");
+        }
+        ChatGroup group = new ChatGroup();
+        group.setName(groupName);
+        group.setOwnerId(ownerId);
+        group.setCreateTime(LocalDateTime.now());
+        chatGroupMapper.insert(group);
+
+        java.util.Collection<String> members = new LinkedHashSet<>();
+        members.add(ownerId);
+        if (memberIds != null) {
+            memberIds.stream().filter(StringUtils::hasText).forEach(members::add);
+        }
+        if (members.size() > MAX_GROUP_MEMBER) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(),
+                    "群成员不能超过 " + MAX_GROUP_MEMBER + " 人");
+        }
+        addMembersToGroup(group.getId(), members);
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("roomId", groupRoomId(group.getId()));
+        result.put("name", group.getName());
+        return result;
+    }
+
+    /** 拉人进群：成员都能拉，总人数不超过上限 */
+    @Transactional(rollbackFor = Exception.class)
+    public void addMembers(String roomId, String operatorId, List<String> userIds) {
+        if (!isGroupRoom(roomId) || userIds == null || userIds.isEmpty()) {
+            throw new BusinessException(ResultCode.PARAM_ERROR);
+        }
+        requireAccess(roomId, operatorId, null);
+        Set<String> current = groupMembers(roomId);
+        Set<String> incoming = new LinkedHashSet<>();
+        userIds.stream().filter(StringUtils::hasText).forEach(incoming::add);
+        incoming.removeAll(current);
+        if (current.size() + incoming.size() > MAX_GROUP_MEMBER) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(),
+                    "群成员不能超过 " + MAX_GROUP_MEMBER + " 人");
+        }
+        addMembersToGroup(roomId.substring(GROUP_PREFIX.length()), incoming);
+    }
+
+    /** 退群：群主退群则把群主转给最早入群的成员，最后一人退出即解散 */
+    @Transactional(rollbackFor = Exception.class)
+    public void leaveGroup(String roomId, String userId) {
+        if (!isGroupRoom(roomId) || !StringUtils.hasText(userId)) {
+            throw new BusinessException(ResultCode.PARAM_ERROR);
+        }
+        String groupId = roomId.substring(GROUP_PREFIX.length());
+        ChatGroup group = chatGroupMapper.selectById(groupId);
+        if (group == null) {
+            throw new BusinessException(ResultCode.NOT_FOUND);
+        }
+        if (!groupMembers(roomId).contains(userId)) {
+            throw new BusinessException(ResultCode.FORBIDDEN);
+        }
+        chatGroupMemberMapper.delete(new LambdaQueryWrapper<ChatGroupMember>()
+                .eq(ChatGroupMember::getGroupId, groupId)
+                .eq(ChatGroupMember::getUserId, userId));
+        List<ChatGroupMember> remain = chatGroupMemberMapper.selectList(
+                new LambdaQueryWrapper<ChatGroupMember>()
+                        .eq(ChatGroupMember::getGroupId, groupId)
+                        .orderByAsc(ChatGroupMember::getJoinTime));
+        if (remain.isEmpty()) {
+            chatGroupMapper.deleteById(groupId);
+            return;
+        }
+        if (userId.equals(group.getOwnerId())) {
+            group.setOwnerId(remain.get(0).getUserId());
+            chatGroupMapper.updateById(group);
+        }
+    }
+
+    private void addMembersToGroup(String groupId, java.util.Collection<String> userIds) {
+        for (String userId : userIds) {
+            Long exists = chatGroupMemberMapper.selectCount(new LambdaQueryWrapper<ChatGroupMember>()
+                    .eq(ChatGroupMember::getGroupId, groupId)
+                    .eq(ChatGroupMember::getUserId, userId));
+            if (exists != null && exists > 0) {
+                continue;
+            }
+            SysUser user = sysUserMapper.selectById(userId);
+            ChatGroupMember member = new ChatGroupMember();
+            member.setGroupId(groupId);
+            member.setUserId(userId);
+            member.setRole(user == null ? "" : user.getRole());
+            member.setJoinTime(LocalDateTime.now());
+            chatGroupMemberMapper.insert(member);
+        }
+    }
+
+    /** 会话最后一条消息：先读 Redis（空串代表「确实没有消息」），失败退化查库 */
+    private ChatMessage lastMessage(String roomId) {
+        String key = CACHE_LAST + roomId;
+        try {
+            String cached = redisTemplate.opsForValue().get(key);
+            if (cached != null) {
+                return cached.isEmpty() ? null : MAPPER.readValue(cached, ChatMessage.class);
+            }
+        } catch (Exception e) {
+            log.debug("读最新消息缓存失败: roomId={}, err={}", roomId, e.getMessage());
+        }
+        ChatMessage last = chatMessageMapper.selectOne(new LambdaQueryWrapper<ChatMessage>()
+                .eq(ChatMessage::getOrderId, roomId)
+                .orderByDesc(ChatMessage::getCreateTime)
+                .last("LIMIT 1"));
+        try {
+            redisTemplate.opsForValue().set(key, last == null ? "" : MAPPER.writeValueAsString(last), CACHE_TTL);
+        } catch (Exception e) {
+            log.debug("写最新消息缓存失败: roomId={}, err={}", roomId, e.getMessage());
+        }
+        return last;
+    }
+
+    /** 删除缓存键（Redis 不可用时忽略，读取侧会自动退化查库） */
+    private void evict(String key) {
+        try {
+            redisTemplate.delete(key);
+        } catch (Exception e) {
+            log.debug("删缓存失败: key={}, err={}", key, e.getMessage());
+        }
     }
 }

@@ -55,11 +55,22 @@ export class OrderSocket {
     this.ws.onopen = () => {
       this.reconnectCount = 0
       this.startHeartbeat()
+      // 首连与重连都会触发，聊天面板据此补拉消息、补发本地暂存的消息
+      this.emit('OPEN', null)
     }
 
     this.ws.onmessage = (event) => {
       try {
         const payload = JSON.parse(event.data)
+        if (payload.type === 'TOKEN_EXPIRED') {
+          // 长连接里 token 过期：清掉登录态回登录页，避免继续用过期身份发消息
+          this.manualClosed = true
+          this.stopHeartbeat()
+          localStorage.removeItem(TOKEN_KEY)
+          ElMessage.warning(payload.data?.message || '登录已过期，请重新登录')
+          window.location.href = '/login'
+          return
+        }
         this.emit(payload.type, payload.data)
       } catch {
         // 忽略无法解析的消息，避免影响页面
