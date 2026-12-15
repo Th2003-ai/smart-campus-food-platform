@@ -219,8 +219,8 @@ onBeforeUnmount(() => {
 }
 .hud-sub {
   margin-top: 3px;
-  font-size: 11px;
-  color: #9aa0a6;
+  font-size: 12px;
+  color: var(--text-muted);
 }
 .route-error {
   position: absolute;

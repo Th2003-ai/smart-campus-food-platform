@@ -264,8 +264,8 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 .session-time {
-  color: #b0b6bd;
-  font-size: 11px;
+  color: var(--text-muted);
+  font-size: 12px;
   white-space: nowrap;
 }
 .placeholder {

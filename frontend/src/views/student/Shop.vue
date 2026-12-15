@@ -237,8 +237,8 @@ onMounted(load)
   font-weight: 600;
 }
 .dish-desc {
-  font-size: 12px;
-  color: #909399;
+  font-size: 13px;
+  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -252,12 +252,12 @@ onMounted(load)
   display: flex;
   gap: 12px;
   align-items: center;
-  font-size: 12px;
+  font-size: 13px;
 }
 .price {
   color: #f56c6c;
   font-weight: 600;
-  font-size: 14px;
+  font-size: 15px;
 }
 .text-muted {
   color: #909399;
