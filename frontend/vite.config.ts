@@ -1,14 +1,18 @@
 import { fileURLToPath, URL } from 'node:url'
 
 import vue from '@vitejs/plugin-vue'
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import AutoImport from 'unplugin-auto-import/vite'
 import Components from 'unplugin-vue-components/vite'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
 
-// 开发环境：前端 5173，后端 8080（context-path 为 /api）
+// 开发环境：前端 5173，后端默认 8080（context-path 为 /api）
 // 通过代理转发 /api，前端代码里只写相对路径，避免硬编码后端地址。
-export default defineConfig({
+// 本机 8080 被其他项目占用时，在 frontend/.env.local 写 BACKEND_ORIGIN=http://127.0.0.1:8081 覆盖。
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '')
+  const backendOrigin = env.BACKEND_ORIGIN || process.env.BACKEND_ORIGIN || 'http://localhost:8080'
+  return {
   // 构建产物静态资源前缀：打包时设置 VITE_CDN_BASE=https://cdn.example.com/，
   // 生成的 JS/CSS 会引用 CDN 地址；开发态或本地默认 '/'，不影响 5173 调试。
   base: process.env.VITE_CDN_BASE || '/',
@@ -30,7 +34,7 @@ export default defineConfig({
     host: true,
     proxy: {
       '/api': {
-        target: process.env.BACKEND_ORIGIN || 'http://localhost:8080',
+        target: backendOrigin,
         changeOrigin: true,
         // 允许 WebSocket 升级：订单实时通知走 /api/ws/order
         ws: true,
@@ -69,5 +73,6 @@ export default defineConfig({
         }
       }
     }
+  }
   }
 })
