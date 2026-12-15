@@ -77,7 +77,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
     }
 
     @Override
-    public void addCorsMappings(CorsRegistry registry) {        registry.addMapping("/**")
+    public void addCorsMappings(CorsRegistry registry) {
+        registry.addMapping("/**")
                 .allowedOriginPatterns(allowedOrigins.toArray(new String[0]))
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS")
                 .allowedHeaders("*")
@@ -87,6 +88,11 @@ public class WebMvcConfig implements WebMvcConfigurer {
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        // 菜品图片：优先本地上传目录，找不到时回退到源码资源（随 Git/JAR 分发）
+        registry.addResourceHandler("/static/dishes/**")
+                .addResourceLocations("file:" + ensureTrailingSlash(localFilePath) + "dishes/",
+                        "classpath:/dish-images/");
+
         // 本地存储的上传文件（生产环境改用对象存储后本段可移除）
         registry.addResourceHandler("/static/**")
                 .addResourceLocations("file:" + ensureTrailingSlash(localFilePath));
