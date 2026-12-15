@@ -36,7 +36,7 @@ export const PERM_WILDCARD = 'admin:all'
 
 function readPerms(): string[] {
   try {
-    const raw = localStorage.getItem(PERMS_KEY)
+    const raw = sessionStorage.getItem(PERMS_KEY)
     const parsed = raw ? JSON.parse(raw) : []
     return Array.isArray(parsed) ? (parsed as string[]) : []
   } catch {
@@ -46,7 +46,7 @@ function readPerms(): string[] {
 
 function readJson<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(key)
+    const raw = sessionStorage.getItem(key)
     return raw ? (JSON.parse(raw) as T) : fallback
   } catch {
     return fallback
@@ -55,12 +55,12 @@ function readJson<T>(key: string, fallback: T): T {
 
 export const useUserStore = defineStore('user', {
   state: () => ({
-    token: localStorage.getItem(TOKEN_KEY) || '',
-    role: localStorage.getItem(ROLE_KEY) || '',
+    token: sessionStorage.getItem(TOKEN_KEY) || '',
+    role: sessionStorage.getItem(ROLE_KEY) || '',
     /** 所属端（sys_role.portal），决定能进哪套页面 */
-    portal: localStorage.getItem('CAMPUS_PORTAL') || '',
+    portal: sessionStorage.getItem('CAMPUS_PORTAL') || '',
     /** 登录首页（sys_role.home_path） */
-    homePath: localStorage.getItem('CAMPUS_HOME') || '',
+    homePath: sessionStorage.getItem('CAMPUS_HOME') || '',
     userId: '',
     nickname: '',
     /** 当前角色被授予的权限码（登录时由后端下发） */
@@ -106,14 +106,14 @@ export const useUserStore = defineStore('user', {
       this.perms = result.perms || []
       this.roles = result.roles || []
       this.roleOptions = result.roleOptions || []
-      localStorage.setItem(TOKEN_KEY, result.token)
-      localStorage.setItem(ROLE_KEY, result.role)
-      localStorage.setItem('CAMPUS_PORTAL', this.portal)
-      localStorage.setItem('CAMPUS_HOME', this.homePath)
-      localStorage.setItem(PERMS_KEY, JSON.stringify(this.perms))
-      localStorage.setItem('CAMPUS_USER_ID', this.userId)
-      localStorage.setItem('CAMPUS_ROLES', JSON.stringify(this.roles))
-      localStorage.setItem('CAMPUS_ROLE_OPTIONS', JSON.stringify(this.roleOptions))
+      sessionStorage.setItem(TOKEN_KEY, result.token)
+      sessionStorage.setItem(ROLE_KEY, result.role)
+      sessionStorage.setItem('CAMPUS_PORTAL', this.portal)
+      sessionStorage.setItem('CAMPUS_HOME', this.homePath)
+      sessionStorage.setItem(PERMS_KEY, JSON.stringify(this.perms))
+      sessionStorage.setItem('CAMPUS_USER_ID', this.userId)
+      sessionStorage.setItem('CAMPUS_ROLES', JSON.stringify(this.roles))
+      sessionStorage.setItem('CAMPUS_ROLE_OPTIONS', JSON.stringify(this.roleOptions))
     },
 
     async login(params: LoginParams) {
@@ -147,14 +147,14 @@ export const useUserStore = defineStore('user', {
       this.perms = []
       this.roles = []
       this.roleOptions = []
-      localStorage.removeItem(TOKEN_KEY)
-      localStorage.removeItem(ROLE_KEY)
-      localStorage.removeItem('CAMPUS_PORTAL')
-      localStorage.removeItem('CAMPUS_HOME')
-      localStorage.removeItem(PERMS_KEY)
-      localStorage.removeItem('CAMPUS_USER_ID')
-      localStorage.removeItem('CAMPUS_ROLES')
-      localStorage.removeItem('CAMPUS_ROLE_OPTIONS')
+      sessionStorage.removeItem(TOKEN_KEY)
+      sessionStorage.removeItem(ROLE_KEY)
+      sessionStorage.removeItem('CAMPUS_PORTAL')
+      sessionStorage.removeItem('CAMPUS_HOME')
+      sessionStorage.removeItem(PERMS_KEY)
+      sessionStorage.removeItem('CAMPUS_USER_ID')
+      sessionStorage.removeItem('CAMPUS_ROLES')
+      sessionStorage.removeItem('CAMPUS_ROLE_OPTIONS')
     }
   }
 })

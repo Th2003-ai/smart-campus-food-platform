@@ -59,7 +59,7 @@ async function postSse(url: string, payload: unknown, handlers: SseHandlers): Pr
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), AI_TIMEOUT)
   try {
-    const token = localStorage.getItem(TOKEN_KEY)
+    const token = sessionStorage.getItem(TOKEN_KEY)
     const response = await fetch(`${API_BASE}${url}`, {
       method: 'POST',
       headers: {

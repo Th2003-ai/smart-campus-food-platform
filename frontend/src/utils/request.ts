@@ -30,7 +30,7 @@ const service: AxiosInstance = axios.create({
 })
 
 service.interceptors.request.use((config) => {
-  const token = localStorage.getItem(TOKEN_KEY)
+  const token = sessionStorage.getItem(TOKEN_KEY)
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
@@ -65,9 +65,9 @@ service.interceptors.response.use(
 let redirecting = false
 
 function handleUnauthorized() {
-  localStorage.removeItem(TOKEN_KEY)
-  localStorage.removeItem(ROLE_KEY)
-  localStorage.removeItem(PERMS_KEY)
+  sessionStorage.removeItem(TOKEN_KEY)
+  sessionStorage.removeItem(ROLE_KEY)
+  sessionStorage.removeItem(PERMS_KEY)
   const current = window.location.hash.replace(/^#/, '') || '/'
   // 已经在登录页：只清 token，不再改 hash（否则 /login?redirect=/login?redirect=... 会无限嵌套）
   if (current.startsWith('/login')) {

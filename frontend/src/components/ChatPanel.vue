@@ -99,7 +99,7 @@ const props = withDefaults(
 )
 
 const USER_ID_KEY = 'CAMPUS_USER_ID'
-const myUserId = localStorage.getItem(USER_ID_KEY) || ''
+const myUserId = sessionStorage.getItem(USER_ID_KEY) || ''
 
 const messages = ref<ChatMessage[]>([])
 const content = ref('')
@@ -123,7 +123,7 @@ interface PendingItem {
 
 function readPending(): PendingItem[] {
   try {
-    const raw = localStorage.getItem(PENDING_KEY)
+    const raw = sessionStorage.getItem(PENDING_KEY)
     const list = raw ? JSON.parse(raw) : []
     return Array.isArray(list) ? list : []
   } catch {
@@ -134,7 +134,7 @@ function readPending(): PendingItem[] {
 function writePending(list: PendingItem[]) {
   try {
     // 只保留最近 PENDING_MAX 条，避免离线太久把本地存储塞满
-    localStorage.setItem(PENDING_KEY, JSON.stringify(list.slice(-PENDING_MAX)))
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify(list.slice(-PENDING_MAX)))
   } catch {
     // 本地存储不可用（隐私模式）时忽略，不影响正常发送
   }

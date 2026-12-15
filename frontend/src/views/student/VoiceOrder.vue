@@ -83,7 +83,7 @@ let processor: ScriptProcessorNode | null = null
 let source: MediaStreamAudioSourceNode | null = null
 
 function token() {
-  return localStorage.getItem('campus_token') || ''
+  return sessionStorage.getItem('campus_token') || ''
 }
 
 function connect(): Promise<WebSocket> {

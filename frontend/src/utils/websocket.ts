@@ -46,7 +46,7 @@ export class OrderSocket {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
 
   connect() {
-    const token = localStorage.getItem(TOKEN_KEY)
+    const token = sessionStorage.getItem(TOKEN_KEY)
     if (!token) {
       return
     }
@@ -66,7 +66,7 @@ export class OrderSocket {
           // 长连接里 token 过期：清掉登录态回登录页，避免继续用过期身份发消息
           this.manualClosed = true
           this.stopHeartbeat()
-          localStorage.removeItem(TOKEN_KEY)
+          sessionStorage.removeItem(TOKEN_KEY)
           ElMessage.warning(payload.data?.message || '登录已过期，请重新登录')
           window.location.href = '/login'
           return
