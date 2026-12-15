@@ -2,11 +2,18 @@
   <div class="page support">
     <aside class="sessions">
       <header class="sessions-head">
-        <span>客服会话</span>
-        <el-button link type="primary" size="small" @click="load">刷新</el-button>
+        <el-radio-group v-model="tab" size="small">
+          <el-radio-button value="support">客服</el-radio-button>
+          <el-radio-button value="order">订单</el-radio-button>
+        </el-radio-group>
+        <el-button link type="primary" size="small" @click="refresh">刷新</el-button>
       </header>
-      <el-empty v-if="!loading && !rooms.length" description="暂无会话" :image-size="70" />
-      <div v-else v-loading="loading" class="session-list">
+      <el-empty
+        v-if="tab === 'support' && !loading && !rooms.length"
+        description="暂无会话"
+        :image-size="70"
+      />
+      <div v-else-if="tab === 'support'" v-loading="loading" class="session-list">
         <div
           v-for="item in rooms"
           :key="item.roomId"
@@ -20,6 +27,29 @@
               <span v-if="unreadMap[item.roomId]" class="session-badge">
                 {{ unreadMap[item.roomId] }}
               </span>
+            </div>
+            <div class="session-last">{{ item.lastContent }}</div>
+          </div>
+          <div class="session-time">{{ timeText(item.lastTime) }}</div>
+        </div>
+      </div>
+      <el-empty
+        v-else-if="!orderLoading && !orderRooms.length"
+        description="暂无订单群聊"
+        :image-size="70"
+      />
+      <div v-else v-loading="orderLoading" class="session-list">
+        <div
+          v-for="item in orderRooms"
+          :key="item.roomId"
+          class="session"
+          :class="{ active: current?.roomId === item.roomId }"
+          @click="selectOrder(item)"
+        >
+          <div class="session-main">
+            <div class="session-name">
+              {{ item.orderNo }}
+              <span class="order-status">{{ item.statusDesc }}</span>
             </div>
             <div class="session-last">{{ item.lastContent }}</div>
           </div>
@@ -41,8 +71,8 @@
       <ChatPanel
         :key="current.roomId"
         :room-id="current.roomId"
-        :title="`客服 · ${current.nickname || current.username}`"
-        :subtitle="`账号 ${current.username}`"
+        :title="current.title"
+        :subtitle="current.sub"
         height="calc(100vh - 205px)"
         :quick-phrases="quickPhrases"
       />
@@ -50,7 +80,10 @@
     <div v-else class="placeholder">
       <div class="placeholder-icon">💬</div>
       <div>选择左侧会话开始回复</div>
-      <div class="hint">用户在学生端「消息 → 在线客服」发来的消息会出现在这里</div>
+      <div class="hint">
+        「客服」里是用户的在线咨询；「订单」里是进行中的订单群聊，
+        学生、商家、骑手、客服在同一个会话里。
+      </div>
     </div>
 
     <el-dialog v-model="transferVisible" title="转接会话" width="380px">
@@ -77,16 +110,31 @@ import { onMounted, onUnmounted, ref } from 'vue'
 import {
   listSupportRooms,
   markRoomRead,
+  supportOrderRooms,
   transferSupport,
   unreadSummary,
+  type OrderRoom,
   type SupportSession
 } from '@/api/chat'
 import { permUsers } from '@/api/permission'
 import ChatPanel from '@/components/ChatPanel.vue'
 
+/** 左侧会话的展示视图：客服会话与订单群聊共用 */
+interface RoomView {
+  roomId: string
+  title: string
+  sub: string
+  assigneeName?: string | null
+  score?: number | null
+  comment?: string | null
+}
+
+const tab = ref<'support' | 'order'>('support')
 const loading = ref(false)
 const rooms = ref<SupportSession[]>([])
-const current = ref<SupportSession | null>(null)
+const orderRooms = ref<OrderRoom[]>([])
+const orderLoading = ref(false)
+const current = ref<RoomView | null>(null)
 /** roomId -> 未读数 */
 const unreadMap = ref<Record<string, number>>({})
 let timer: ReturnType<typeof setInterval> | null = null
@@ -122,7 +170,12 @@ async function confirmTransfer() {
     await load()
     const latest = rooms.value.find((room) => room.roomId === current.value?.roomId)
     if (latest) {
-      current.value = latest
+      current.value = {
+        ...current.value,
+        assigneeName: latest.assigneeName,
+        score: latest.score,
+        comment: latest.comment
+      }
     }
   } catch {
     // 拦截器已提示
@@ -141,8 +194,31 @@ async function loadUnread() {
 }
 
 async function select(item: SupportSession) {
-  current.value = item
+  current.value = {
+    roomId: item.roomId,
+    title: `客服 · ${item.nickname || item.username}`,
+    sub: `账号 ${item.username}`,
+    assigneeName: item.assigneeName,
+    score: item.score,
+    comment: item.comment
+  }
   // 打开会话即视为已读
+  try {
+    await markRoomRead(item.roomId)
+    unreadMap.value[item.roomId] = 0
+  } catch {
+    // 忽略
+  }
+}
+
+/** 客服介入订单群聊：学生 / 商家 / 骑手 / 客服 同一个会话 */
+async function selectOrder(item: OrderRoom) {
+  current.value = {
+    roomId: item.roomId,
+    title: `订单群聊 · ${item.orderNo}`,
+    sub: `${item.statusDesc} · 学生 / 商家 / 骑手 / 客服`,
+    assigneeName: '客服介入'
+  }
   try {
     await markRoomRead(item.roomId)
     unreadMap.value[item.roomId] = 0
@@ -160,6 +236,21 @@ function timeText(value: string) {
   return value.replace('T', ' ').slice(5, 16)
 }
 
+async function loadOrders() {
+  orderLoading.value = true
+  try {
+    orderRooms.value = await supportOrderRooms()
+  } catch {
+    // 拦截器已提示
+  } finally {
+    orderLoading.value = false
+  }
+}
+
+async function refresh() {
+  await Promise.all([load(), loadOrders()])
+}
+
 async function load() {
   loading.value = true
   try {
@@ -167,7 +258,12 @@ async function load() {
     if (current.value) {
       const latest = rooms.value.find((r) => r.roomId === current.value?.roomId)
       if (latest) {
-        current.value = latest
+        current.value = {
+          ...current.value,
+          assigneeName: latest.assigneeName,
+          score: latest.score,
+          comment: latest.comment
+        }
       }
     }
   } catch {
@@ -179,9 +275,11 @@ async function load() {
 
 onMounted(() => {
   load()
+  loadOrders()
   loadUnread()
   timer = setInterval(() => {
     load()
+    loadOrders()
     loadUnread()
   }, 20000)
 })
@@ -314,5 +412,11 @@ onUnmounted(() => {
     grid-template-columns: 1fr;
     height: auto;
   }
+}
+.order-status {
+  margin-left: 6px;
+  color: #9aa0a6;
+  font-size: 11px;
+  font-weight: 400;
 }
 </style>

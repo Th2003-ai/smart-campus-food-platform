@@ -305,6 +305,10 @@ public class ChatService {
 
     /** 会话访问校验：客服会话允许本人与管理员，订单会话只允许三方参与者 */
     private void requireAccess(String roomId, String userId, String role) {
+        // 客服（ADMIN）可以介入任意会话，包括订单群聊
+        if ("ADMIN".equalsIgnoreCase(role)) {
+            return;
+        }
         if (isSupportRoom(roomId)) {
             boolean owner = userId.equals(supportOwner(roomId));
             boolean admin = "ADMIN".equalsIgnoreCase(role);
@@ -346,13 +350,15 @@ public class ChatService {
             throw new BusinessException(ResultCode.PARAM_ERROR.getCode(),
                     "消息不能超过 " + MAX_CONTENT_LENGTH + " 字");
         }
+        text = maskContact(text);
         if (isSupportRoom(orderId)) {
             boolean owner = fromUserId.equals(supportOwner(orderId));
             boolean admin = "ADMIN".equalsIgnoreCase(fromRole);
             if (!owner && !admin) {
                 throw new BusinessException(ResultCode.FORBIDDEN);
             }
-        } else if (!participants(orderId).contains(fromUserId)) {
+        } else if (!"ADMIN".equalsIgnoreCase(fromRole)
+                && !participants(orderId).contains(fromUserId)) {
             throw new BusinessException(ResultCode.FORBIDDEN);
         }
         ChatMessage message = new ChatMessage();
@@ -394,6 +400,74 @@ public class ChatService {
         }
     }
 
+    /** 业务事件系统消息（下单、接单、配送…）：msgType=3，不算未读 */
+    public ChatMessage systemMessage(String roomId, String content) {
+        if (!StringUtils.hasText(roomId) || !StringUtils.hasText(content)) {
+            return null;
+        }
+        ChatMessage message = new ChatMessage();
+        message.setOrderId(roomId);
+        message.setFromUserId("SYSTEM");
+        message.setFromRole("SYSTEM");
+        message.setMsgType(3);
+        message.setContent(content.trim());
+        message.setCreateTime(LocalDateTime.now());
+        chatMessageMapper.insert(message);
+        evict(CACHE_LAST + roomId);
+        return message;
+    }
+
+    /** 管理端：最近有消息的订单群聊，客服从这里介入 */
+    public java.util.List<java.util.Map<String, Object>> recentOrderRooms() {
+        java.util.List<ChatMessage> recent = chatMessageMapper.selectList(
+                new LambdaQueryWrapper<ChatMessage>()
+                        .notLikeRight(ChatMessage::getOrderId, SUPPORT_PREFIX)
+                        .notLikeRight(ChatMessage::getOrderId, GROUP_PREFIX)
+                        .orderByDesc(ChatMessage::getCreateTime)
+                        .last("LIMIT 300"));
+        java.util.Map<String, java.util.Map<String, Object>> rooms = new java.util.LinkedHashMap<>();
+        for (ChatMessage message : recent) {
+            String roomId = message.getOrderId();
+            if (rooms.containsKey(roomId)) {
+                continue;
+            }
+            Order order;
+            try {
+                order = orderMapper.selectById(roomId);
+            } catch (Exception e) {
+                continue;
+            }
+            if (order == null) {
+                continue;
+            }
+            java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
+            row.put("roomId", roomId);
+            row.put("orderNo", order.getOrderNo());
+            row.put("statusDesc", com.campus.delivery.common.enums.OrderStatus
+                    .of(order.getOrderStatus()).getDesc());
+            row.put("lastContent", message.getMsgType() != null && message.getMsgType() == 2
+                    ? "[图片]" : message.getContent());
+            row.put("lastTime", message.getCreateTime());
+            rooms.put(roomId, row);
+            if (rooms.size() >= 20) {
+                break;
+            }
+        }
+        return new java.util.ArrayList<>(rooms.values());
+    }
+
+    /** 隐私保护：聊天里的手机号打码，避免绕过平台私下联系 */
+    private static final java.util.regex.Pattern PHONE_MASK =
+            java.util.regex.Pattern.compile("(?<!\\d)(1[3-9]\\d{9})(?!\\d)");
+
+    private String maskContact(String text) {
+        if (!StringUtils.hasText(text)) {
+            return text;
+        }
+        return PHONE_MASK.matcher(text).replaceAll(
+                m -> m.group(1).substring(0, 3) + "****" + m.group(1).substring(7));
+    }
+
     // ============================ 未读数 ============================
 
     /**
@@ -430,7 +504,8 @@ public class ChatService {
                 .eq(ChatRead::getRoomId, roomId));
         LambdaQueryWrapper<ChatMessage> query = new LambdaQueryWrapper<ChatMessage>()
                 .eq(ChatMessage::getOrderId, roomId)
-                .ne(ChatMessage::getFromUserId, userId);
+                .ne(ChatMessage::getFromUserId, userId)
+                .ne(ChatMessage::getFromRole, "SYSTEM");
         if (read != null && read.getLastReadTime() != null) {
             query.gt(ChatMessage::getCreateTime, read.getLastReadTime());
         }

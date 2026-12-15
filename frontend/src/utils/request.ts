@@ -30,7 +30,7 @@ const service: AxiosInstance = axios.create({
 })
 
 service.interceptors.request.use((config) => {
-  const token = localStorage.getItem(TOKEN_KEY)
+  const token = sessionStorage.getItem(TOKEN_KEY)
   if (token) {
     config.headers.Authorization = `Bearer ${token}`
   }
@@ -61,13 +61,27 @@ service.interceptors.response.use(
   }
 )
 
+/** 一次登录过期只提示/跳转一次：并发请求同时 401 时不必刷屏，也不要层层套 redirect */
+let redirecting = false
+
 function handleUnauthorized() {
-  localStorage.removeItem(TOKEN_KEY)
-  localStorage.removeItem(ROLE_KEY)
-  localStorage.removeItem(PERMS_KEY)
+  sessionStorage.removeItem(TOKEN_KEY)
+  sessionStorage.removeItem(ROLE_KEY)
+  sessionStorage.removeItem(PERMS_KEY)
+  const current = window.location.hash.replace(/^#/, '') || '/'
+  // 已经在登录页：只清 token，不再改 hash（否则 /login?redirect=/login?redirect=... 会无限嵌套）
+  if (current.startsWith('/login')) {
+    return
+  }
+  if (redirecting) {
+    return
+  }
+  redirecting = true
   ElMessage.warning('登录已过期，请重新登录')
-  const redirect = encodeURIComponent(window.location.hash.replace(/^#/, '') || '/')
-  window.location.hash = `/login?redirect=${redirect}`
+  window.location.hash = `/login?redirect=${encodeURIComponent(current)}`
+  window.setTimeout(() => {
+    redirecting = false
+  }, 1500)
 }
 
 /** GET：返回值直接是后端 Result.data；config 可用于单独设置超时等 */
