@@ -18,6 +18,7 @@
     <description>智能 AI 校园外卖平台 - 后端服务</description>
 
     <properties>
+        <debezium.version>2.5.4.Final</debezium.version>
         <java.version>17</java.version>
         <lombok.version>1.18.34</lombok.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
@@ -74,6 +75,18 @@
         <dependency>
             <groupId>org.springframework.kafka</groupId>
             <artifactId>spring-kafka</artifactId>
+        </dependency>
+
+        <!-- Debezium：MySQL binlog CDC（search/cdc 模块读取 dish/shop/knowledge_base 变更） -->
+        <dependency>
+            <groupId>io.debezium</groupId>
+            <artifactId>debezium-embedded</artifactId>
+            <version>${debezium.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>io.debezium</groupId>
+            <artifactId>debezium-connector-mysql</artifactId>
+            <version>${debezium.version}</version>
         </dependency>
 
         <!-- Elasticsearch：全文检索（数据库 → ES 增量同步） -->

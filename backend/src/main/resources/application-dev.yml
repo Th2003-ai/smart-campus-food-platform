@@ -129,3 +129,7 @@ campus:
       enabled: ${CAMPUS_MQ_RABBIT_ENABLED:false}
     kafka:
       enabled: ${CAMPUS_MQ_KAFKA_ENABLED:false}
+
+  cdc:
+    # MySQL binlog CDC（搜索索引增量同步）；需要 binlog + REPLICATION 账号，默认关闭
+    enabled: ${CAMPUS_CDC_ENABLED:false}

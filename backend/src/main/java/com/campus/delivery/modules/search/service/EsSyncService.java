@@ -225,6 +225,30 @@ public class EsSyncService {
 
     // ------------------------------------------------------------------
 
+    /** 删除店铺文档（CDC 收到 delete 事件时调用） */
+    public void deleteShop(String shopId) {
+        if (!enabled() || shopId == null) {
+            return;
+        }
+        try {
+            operations.delete(shopId, ShopDoc.class);
+        } catch (Exception e) {
+            log.debug("ES 删除店铺失败（忽略）: {}", e.getMessage());
+        }
+    }
+
+    /** 删除知识库文档（CDC 收到 delete 事件时调用） */
+    public void deleteKnowledge(String knowledgeId) {
+        if (!enabled() || knowledgeId == null) {
+            return;
+        }
+        try {
+            operations.delete(knowledgeId, KnowledgeDoc.class);
+        } catch (Exception e) {
+            log.debug("ES 删除知识库失败（忽略）: {}", e.getMessage());
+        }
+    }
+
     private void recreate(Class<?> docType) {
         IndexOperations index = operations.indexOps(docType);
         if (index.exists()) {
