@@ -276,7 +276,15 @@ function handleFailure(tip?: string) {
 
 /* -------------------- 登录跳转 -------------------- */
 function goHome(role: string) {
-  const redirect = route.query.redirect as string | undefined
+  // redirect 可能是历史遗留的 /login?redirect=... ，不能再跳回登录页
+  let redirect = route.query.redirect as string | undefined
+  try {
+    if (redirect && decodeURIComponent(redirect).startsWith('/login')) {
+      redirect = undefined
+    }
+  } catch {
+    redirect = undefined
+  }
   const home = userStore.home || ROLE_HOME[role] || '/no-workspace'
   router.push(redirect || home)
 }
