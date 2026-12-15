@@ -106,12 +106,6 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '智能客服' }
       },
       {
-        path: 'groups',
-        name: 'StudentGroups',
-        component: () => import('@/views/common/GroupChat.vue'),
-        meta: { title: '群聊' }
-      },
-      {
         path: 'messages',
         name: 'StudentMessages',
         component: () => import('@/views/student/Messages.vue'),
@@ -176,12 +170,6 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '经营分析' }
       },
       {
-        path: 'groups',
-        name: 'MerchantGroups',
-        component: () => import('@/views/common/GroupChat.vue'),
-        meta: { title: '群聊' }
-      },
-      {
         path: 'stock',
         name: 'MerchantStock',
         component: () => import('@/views/merchant/Stock.vue'),
@@ -208,12 +196,6 @@ const routes: RouteRecordRaw[] = [
         name: 'RiderDelivering',
         component: () => import('@/views/rider/Delivering.vue'),
         meta: { title: '配送中' }
-      },
-      {
-        path: 'groups',
-        name: 'RiderGroups',
-        component: () => import('@/views/common/GroupChat.vue'),
-        meta: { title: '群聊' }
       },
       {
         path: 'history',

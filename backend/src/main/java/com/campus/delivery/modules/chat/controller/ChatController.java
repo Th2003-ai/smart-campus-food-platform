@@ -129,11 +129,30 @@ public class ChatController {
     // ============================ 群聊 ============================
 
     /** 管理端：进行中的订单群聊（客服可直接介入） */
-    @Operation(summary = "订单群聊列表（管理端）", description = "最近有消息的订单会话，点进去即可客服介入")
+    @Operation(summary = "订单群聊列表（管理端）", description = "最近 50 个订单（含已完成/已取消），带最后一条消息与客服介入状态")
     @RequiresRole("ADMIN")
     @GetMapping("/support/order-rooms")
     public Result<List<Map<String, Object>>> orderRooms() {
         return Result.ok(chatService.recentOrderRooms());
+    }
+
+    /** 顾客 / 商家 / 骑手 申请客服介入（订单群聊内） */
+    @Operation(summary = "申请客服介入", description = "订单群聊里的顾客、商家、骑手可申请，客服工作台会出现待介入")
+    @PostMapping("/{roomId}/support-request")
+    public Result<ChatMessage> requestSupport(@PathVariable String roomId) {
+        ChatMessage message = chatService.requestSupport(roomId, UserContext.getUserId(), UserContext.getRole());
+        orderNotifyHandler.pushSupportRequest(roomId, message);
+        return Result.ok(message);
+    }
+
+    /** 客服介入订单群聊（管理端） */
+    @Operation(summary = "客服介入订单群聊", description = "登记负责人，并在群里提示「客服 XX 已介入」")
+    @RequiresRole("ADMIN")
+    @PostMapping("/support/order-rooms/{roomId}/intervene")
+    public Result<ChatMessage> intervene(@PathVariable String roomId) {
+        ChatMessage message = chatService.intervene(roomId, UserContext.getUserId());
+        orderNotifyHandler.pushChat(roomId, message);
+        return Result.ok(message);
     }
 
     /** 我的群聊列表（含最后一条消息与未读数） */

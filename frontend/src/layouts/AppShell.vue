@@ -231,7 +231,6 @@ const NAV: Record<string, NavItem[]> = {
     { label: '我的订单', path: '/student/orders', icon: '📋' },
     { label: '饮食分析', path: '/student/diet-report', icon: '📊' },
     { label: '消息', path: '/student/messages', icon: '💬' },
-    { label: '群聊', path: '/student/groups', icon: '👥' },
     { label: '智能客服', path: '/student/chat', icon: '🤖' },
     { label: '个人中心', path: '/student/profile', icon: '👤' }
   ],
@@ -243,15 +242,13 @@ const NAV: Record<string, NavItem[]> = {
     { label: '菜品管理', path: '/merchant/dishes', icon: '🍽' },
     { label: '评价管理', path: '/merchant/reviews', icon: '⭐' },
     { label: 'AI 经营助手', path: '/merchant/ai-report', icon: '✨' },
-    { label: '店铺设置', path: '/merchant/shop', icon: '🏪' },
-    { label: '群聊', path: '/merchant/groups', icon: '👥' }
+    { label: '店铺设置', path: '/merchant/shop', icon: '🏪' }
   ],
   RIDER: [
     { label: '抢单大厅', path: '/rider/hall', icon: '🏁' },
     { label: '配送中', path: '/rider/delivering', icon: '🛵' },
     { label: '历史订单', path: '/rider/history', icon: '📦' },
     { label: '我的收入', path: '/rider/income', icon: '💰' },
-    { label: '群聊', path: '/rider/groups', icon: '👥' },
     { label: '个人中心', path: '/rider/profile', icon: '👤' }
   ],
   ADMIN: [

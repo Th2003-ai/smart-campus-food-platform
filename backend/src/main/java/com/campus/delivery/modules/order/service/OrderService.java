@@ -11,6 +11,8 @@ import com.campus.delivery.common.exception.BusinessException;
 import com.campus.delivery.modules.cart.entity.CartItem;
 import com.campus.delivery.modules.cart.service.CartService;
 import com.campus.delivery.modules.dish.entity.Dish;
+import com.campus.delivery.modules.delivery.entity.Rider;
+import com.campus.delivery.modules.delivery.mapper.RiderMapper;
 import com.campus.delivery.modules.dish.service.DishService;
 import com.campus.delivery.modules.mq.KafkaOrderProducer;
 import com.campus.delivery.modules.mq.OrderMessage;
@@ -77,6 +79,7 @@ public class OrderService {
     private final CartService cartService;
     private final DishService dishService;
     private final ShopService shopService;
+    private final RiderMapper riderMapper;
     private final OrderNotifyHandler orderNotifyHandler;
     private final RedisTemplate<String, Object> redisTemplate;
     /** ZSet 类结构（抢单池）用纯字符串序列化，member 就是订单ID */
@@ -705,7 +708,11 @@ public class OrderService {
             orderNotifyHandler.sendToUser(merchantUserId, "ORDER_STATUS", payload);
         }
         if (order.getRiderId() != null) {
-            orderNotifyHandler.sendToUser(order.getRiderId(), "ORDER_STATUS", payload);
+            // orders.rider_id 是骑手档案主键，推送通道要的是登录账号 sys_user.id
+            Rider rider = riderMapper.selectById(order.getRiderId());
+            if (rider != null && StringUtils.hasText(rider.getUserId())) {
+                orderNotifyHandler.sendToUser(rider.getUserId(), "ORDER_STATUS", payload);
+            }
         }
         // 状态变化自动在订单群聊里留一条系统消息（学生 / 商家 / 骑手 / 客服都看得到）
         orderNotifyHandler.systemMessage(order.getId(),

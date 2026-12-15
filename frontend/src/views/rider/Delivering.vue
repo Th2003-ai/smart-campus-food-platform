@@ -57,15 +57,15 @@
             >
               确认送达
             </el-button>
-            <el-button size="small" text @click="openChat(o.id)">聊天</el-button>
+            <el-button size="small" text type="primary" @click="openChat(o.id)">群聊</el-button>
             <el-button size="small" text @click="openMap(o.id)">地图</el-button>
           </div>
         </div>
       </div>
     </el-card>
 
-    <!-- 订单实时聊天（骑手 ↔ 学生 ↔ 商户） -->
-    <OrderChat v-model="chatVisible" :order-id="chatOrderId" title="订单沟通" />
+    <!-- 订单群聊（骑手 ↔ 学生 ↔ 商户 ↔ 客服） -->
+    <OrderChat v-model="chatVisible" :order-id="chatOrderId" title="订单群聊" />
 
     <!-- 配送路线地图 -->
     <el-dialog v-model="mapVisible" title="配送路线" width="760px">

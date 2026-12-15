@@ -3,6 +3,15 @@
     <header class="chat-head">
       <div class="chat-title">{{ title }}</div>
       <div v-if="subtitle" class="chat-sub">{{ subtitle }}</div>
+      <el-button
+        v-if="supportAction"
+        class="chat-action"
+        size="small"
+        :loading="supportLoading"
+        @click="onSupportAction"
+      >
+        {{ isAdmin ? '客服介入' : '申请客服介入' }}
+      </el-button>
     </header>
 
     <div ref="listRef" class="msg-list">
@@ -73,10 +82,19 @@
 </template>
 
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 
-import { listMessages, markRoomRead, recallMessage, sendMessage, type ChatMessage } from '@/api/chat'
+import {
+  interveneOrderRoom,
+  listMessages,
+  markRoomRead,
+  recallMessage,
+  requestSupport,
+  sendMessage,
+  type ChatMessage
+} from '@/api/chat'
+import { useUserStore } from '@/store/user'
 import { batchUpload, fileDownloadUrl } from '@/api/file'
 import { OrderSocket } from '@/utils/websocket'
 
@@ -88,15 +106,43 @@ const props = withDefaults(
     height?: string
     placeholder?: string
     quickPhrases?: string[]
+    /** 订单群聊里显示客服介入按钮：顾客/商家/骑手申请，客服直接介入 */
+    supportAction?: boolean
   }>(),
   {
     title: '聊天',
     subtitle: '',
     height: '',
     placeholder: '输入消息，Enter 发送',
-    quickPhrases: () => []
+    quickPhrases: () => [],
+    supportAction: false
   }
 )
+
+const userStore = useUserStore()
+const isAdmin = computed(() => userStore.role === 'ADMIN')
+const supportLoading = ref(false)
+
+/** 客服动作：顾客/商家/骑手申请介入，客服本人则直接介入 */
+async function onSupportAction() {
+  if (!props.roomId) {
+    return
+  }
+  supportLoading.value = true
+  try {
+    if (isAdmin.value) {
+      await interveneOrderRoom(props.roomId)
+      ElMessage.success('已介入，群内会提示客服进群')
+    } else {
+      await requestSupport(props.roomId)
+      ElMessage.success('已申请客服介入，客服会尽快进群')
+    }
+  } catch {
+    // 拦截器已提示
+  } finally {
+    supportLoading.value = false
+  }
+}
 
 const USER_ID_KEY = 'CAMPUS_USER_ID'
 const myUserId = sessionStorage.getItem(USER_ID_KEY) || ''
@@ -427,6 +473,7 @@ onUnmounted(() => {
   overflow: hidden;
 }
 .chat-head {
+  position: relative;
   padding: 14px 18px;
   border-bottom: 1px solid #eef0f3;
   background: #fff;
@@ -434,6 +481,11 @@ onUnmounted(() => {
 .chat-title {
   font-size: 16px;
   font-weight: 700;
+}
+.chat-action {
+  position: absolute;
+  top: 12px;
+  right: 14px;
 }
 .chat-sub {
   margin-top: 3px;

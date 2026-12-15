@@ -1,4 +1,4 @@
-import { get, post } from '@/utils/request'
+﻿import { get, post } from '@/utils/request'
 
 /** 一条聊天消息（订单会话 / 客服会话共用） */
 export interface ChatMessage {
@@ -68,17 +68,31 @@ export function listSupportRooms() {
   return get<SupportSession[]>('/chat/support/rooms')
 }
 
-/** 管理端：进行中的订单群聊（客服介入入口） */
+/** 管理端：订单群聊列表（客服介入入口） */
 export interface OrderRoom {
   roomId: string
   orderNo: string
   statusDesc: string
   lastContent: string
   lastTime: string
+  /** 客服介入状态：NONE 未申请 / WAITING 待介入 / SERVING 已介入 / CLOSED 已结案 */
+  supportState?: 'NONE' | 'WAITING' | 'SERVING' | 'CLOSED'
+  /** 已介入的客服昵称 */
+  assigneeName?: string | null
 }
 
 export function supportOrderRooms() {
   return get<OrderRoom[]>('/chat/support/order-rooms')
+}
+
+/** 申请客服介入（订单群聊里的顾客 / 商家 / 骑手） */
+export function requestSupport(roomId: string) {
+  return post<ChatMessage>(`/chat/${roomId}/support-request`, {})
+}
+
+/** 客服介入订单群聊（管理端） */
+export function interveneOrderRoom(roomId: string) {
+  return post<ChatMessage>(`/chat/support/order-rooms/${roomId}/intervene`, {})
 }
 
 /** 未读汇总：total 总数 + rooms 每个会话未读数 */
@@ -111,49 +125,3 @@ export function rateSupport(roomId: string, score: number, comment?: string) {
   return post<void>(`/chat/support/${roomId}/rate`, { score: String(score), comment: comment || '' })
 }
 
-
-/** 一个群聊（roomId = GRP:群ID） */
-export interface ChatGroup {
-  roomId: string
-  name: string
-  ownerId?: string
-  memberCount?: number
-  lastContent?: string
-  lastTime?: string | null
-  unread?: number
-}
-
-/** 我的群聊列表 */
-export function myGroups() {
-  return get<ChatGroup[]>('/chat/groups')
-}
-
-/** 建群候选人 */
-export function groupCandidates(keyword?: string) {
-  return get<Array<{ userId: string; username: string; nickname?: string; role: string }>>(
-    '/chat/groups/candidates',
-    keyword ? { keyword } : undefined
-  )
-}
-
-/** 建群：创建者自动入群 */
-export function createGroup(name: string, memberIds: string[]) {
-  return post<{ roomId: string; name: string }>('/chat/groups', { name, memberIds })
-}
-
-/** 群详情（含成员） */
-export function groupDetail(roomId: string) {
-  return get<{ roomId: string; name: string; ownerId: string; members: Array<{ userId: string; name: string; role: string }> }>(
-    `/chat/groups/${roomId}`
-  )
-}
-
-/** 拉人进群 */
-export function addGroupMembers(roomId: string, userIds: string[]) {
-  return post<void>(`/chat/groups/${roomId}/members`, { userIds })
-}
-
-/** 退群 */
-export function leaveGroup(roomId: string) {
-  return post<void>(`/chat/groups/${roomId}/leave`)
-}

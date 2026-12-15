@@ -417,43 +417,137 @@ public class ChatService {
         return message;
     }
 
-    /** 管理端：最近有消息的订单群聊，客服从这里介入 */
-    public java.util.List<java.util.Map<String, Object>> recentOrderRooms() {
-        java.util.List<ChatMessage> recent = chatMessageMapper.selectList(
-                new LambdaQueryWrapper<ChatMessage>()
-                        .notLikeRight(ChatMessage::getOrderId, SUPPORT_PREFIX)
-                        .notLikeRight(ChatMessage::getOrderId, GROUP_PREFIX)
-                        .orderByDesc(ChatMessage::getCreateTime)
-                        .last("LIMIT 300"));
-        java.util.Map<String, java.util.Map<String, Object>> rooms = new java.util.LinkedHashMap<>();
-        for (ChatMessage message : recent) {
-            String roomId = message.getOrderId();
-            if (rooms.containsKey(roomId)) {
-                continue;
-            }
-            Order order;
-            try {
-                order = orderMapper.selectById(roomId);
-            } catch (Exception e) {
-                continue;
-            }
-            if (order == null) {
-                continue;
-            }
-            java.util.Map<String, Object> row = new java.util.LinkedHashMap<>();
-            row.put("roomId", roomId);
+    /**
+     * 管理端：最近订单群聊（含进行中 / 已完成 / 已取消），客服从这里挑单介入。
+     *
+     * <p>按 orders 表出列表，没发过消息的订单也在——客服可以主动进任何订单的群聊。
+     * 最后一条消息取该房间最新一条 chat_message，介入状态取 chat_session。
+     */
+    public List<Map<String, Object>> recentOrderRooms() {
+        List<Order> orders = orderMapper.selectList(Wrappers.<Order>lambdaQuery()
+                .orderByDesc(Order::getCreateTime)
+                .last("LIMIT 50"));
+        if (orders.isEmpty()) {
+            return new ArrayList<>();
+        }
+        List<String> roomIds = new ArrayList<>();
+        orders.forEach(order -> roomIds.add(order.getId()));
+        Map<String, ChatMessage> lastMap = new LinkedHashMap<>();
+        chatMessageMapper.selectList(Wrappers.<ChatMessage>lambdaQuery()
+                        .in(ChatMessage::getOrderId, roomIds)
+                        .orderByDesc(ChatMessage::getCreateTime))
+                .forEach(message -> lastMap.putIfAbsent(message.getOrderId(), message));
+        Map<String, ChatSession> sessions = new LinkedHashMap<>();
+        chatSessionMapper.selectList(Wrappers.<ChatSession>lambdaQuery()
+                        .in(ChatSession::getRoomId, roomIds))
+                .forEach(session -> sessions.put(session.getRoomId(), session));
+
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (Order order : orders) {
+            ChatMessage last = lastMap.get(order.getId());
+            ChatSession session = sessions.get(order.getId());
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("roomId", order.getId());
             row.put("orderNo", order.getOrderNo());
             row.put("statusDesc", com.campus.delivery.common.enums.OrderStatus
                     .of(order.getOrderStatus()).getDesc());
-            row.put("lastContent", message.getMsgType() != null && message.getMsgType() == 2
-                    ? "[图片]" : message.getContent());
-            row.put("lastTime", message.getCreateTime());
-            rooms.put(roomId, row);
-            if (rooms.size() >= 20) {
-                break;
-            }
+            row.put("lastContent", last == null ? "暂无消息"
+                    : (last.getMsgType() != null && last.getMsgType() == 2 ? "[图片]" : last.getContent()));
+            row.put("lastTime", last == null ? order.getCreateTime() : last.getCreateTime());
+            row.put("supportState", supportState(session));
+            row.put("assigneeName", session == null || !StringUtils.hasText(session.getAssigneeId())
+                    ? null : userName(session.getAssigneeId()));
+            rows.add(row);
         }
-        return new java.util.ArrayList<>(rooms.values());
+        // 待介入的排最前面，其余仍按订单创建时间倒序（sort 稳定，不会打乱顺序）
+        rows.sort(Comparator.comparing(row -> "WAITING".equals(row.get("supportState")) ? 0 : 1));
+        return rows;
+    }
+
+    /** 客服介入状态：没有会话 = NONE，等客服 = WAITING，已有人接手 = SERVING，已结案 = CLOSED */
+    private String supportState(ChatSession session) {
+        if (session == null) {
+            return "NONE";
+        }
+        if (session.getStatus() != null && session.getStatus() == 1) {
+            return "CLOSED";
+        }
+        return StringUtils.hasText(session.getAssigneeId()) ? "SERVING" : "WAITING";
+    }
+
+    /** 当前介入订单群聊的客服（没有则 null），推送消息时也给他发一份 */
+    public String sessionAssignee(String roomId) {
+        if (!StringUtils.hasText(roomId) || isSupportRoom(roomId) || isGroupRoom(roomId)) {
+            return null;
+        }
+        ChatSession session = chatSessionMapper.selectById(roomId);
+        if (session == null || !StringUtils.hasText(session.getAssigneeId())
+                || (session.getStatus() != null && session.getStatus() == 1)) {
+            return null;
+        }
+        return session.getAssigneeId();
+    }
+
+    /** 用户展示名：优先昵称，取不到兜底「客服」 */
+    private String userName(String userId) {
+        SysUser user = sysUserMapper.selectById(userId);
+        if (user == null) {
+            return "客服";
+        }
+        return StringUtils.hasText(user.getNickname()) ? user.getNickname() : user.getUsername();
+    }
+
+    /** 顾客 / 商家 / 骑手 申请客服介入：房间登记为待介入，并往群里发一条系统提示 */
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessage requestSupport(String roomId, String userId, String role) {
+        if (!StringUtils.hasText(roomId) || isSupportRoom(roomId) || isGroupRoom(roomId)) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "只有订单群聊支持申请客服介入");
+        }
+        requireAccess(roomId, userId, role);
+        ChatSession session = chatSessionMapper.selectById(roomId);
+        if (session == null) {
+            session = new ChatSession();
+            session.setRoomId(roomId);
+            session.setStatus(0);
+            session.setUpdateTime(LocalDateTime.now());
+            chatSessionMapper.insert(session);
+        } else if (session.getStatus() != null && session.getStatus() == 1) {
+            // 上一轮已经结案，重新排队等客服
+            session.setStatus(0);
+            session.setAssigneeId(null);
+            session.setUpdateTime(LocalDateTime.now());
+            chatSessionMapper.updateById(session);
+        }
+        String who = switch (role == null ? "" : role.toUpperCase()) {
+            case "MERCHANT" -> "商家";
+            case "RIDER" -> "骑手";
+            default -> "顾客";
+        };
+        return systemMessage(roomId, "【客服介入】" + who + "申请客服介入，客服将尽快进群处理");
+    }
+
+    /** 客服介入订单群聊：登记负责人，并往群里发一条「客服 XX 已介入」 */
+    @Transactional(rollbackFor = Exception.class)
+    public ChatMessage intervene(String roomId, String adminId) {
+        if (!StringUtils.hasText(roomId) || isSupportRoom(roomId) || isGroupRoom(roomId)
+                || orderMapper.selectById(roomId) == null) {
+            throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "只有订单群聊支持客服介入");
+        }
+        ChatSession session = chatSessionMapper.selectById(roomId);
+        if (session == null) {
+            session = new ChatSession();
+            session.setRoomId(roomId);
+            session.setStatus(0);
+            session.setAssigneeId(adminId);
+            session.setUpdateTime(LocalDateTime.now());
+            chatSessionMapper.insert(session);
+        } else {
+            session.setStatus(0);
+            session.setAssigneeId(adminId);
+            session.setUpdateTime(LocalDateTime.now());
+            chatSessionMapper.updateById(session);
+        }
+        return systemMessage(roomId, "客服 " + userName(adminId) + " 已介入本群聊");
     }
 
     /** 隐私保护：聊天里的手机号打码，避免绕过平台私下联系 */

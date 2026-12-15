@@ -76,6 +76,9 @@
               >
                 联系骑手
               </el-button>
+              <el-button size="small" text type="primary" @click="openChat(vo.order.id, 'GROUP')">
+                订单群聊
+              </el-button>
               <el-button size="small" text type="primary" @click="router.push(`/student/orders/${vo.order.id}`)">
                 详情
               </el-button>
@@ -177,10 +180,11 @@ const chatOrderId = ref('')
 const chatThread = ref('')
 const chatTitle = ref('订单沟通')
 
-function openChat(orderId: string, peerRole: 'MERCHANT' | 'RIDER') {
+function openChat(orderId: string, peerRole: 'MERCHANT' | 'RIDER' | 'GROUP') {
   chatOrderId.value = orderId
   chatThread.value = dmThread(orderId, 'STUDENT', peerRole)
-  chatTitle.value = peerRole === 'MERCHANT' ? '联系商家' : '联系骑手'
+  chatTitle.value =
+    peerRole === 'GROUP' ? '订单群聊' : peerRole === 'MERCHANT' ? '联系商家' : '联系骑手'
   chatVisible.value = true
 }
 

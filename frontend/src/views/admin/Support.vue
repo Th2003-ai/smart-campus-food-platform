@@ -49,7 +49,8 @@
           <div class="session-main">
             <div class="session-name">
               {{ item.orderNo }}
-              <span class="order-status">{{ item.statusDesc }}</span>
+              <span v-if="item.supportState === 'WAITING'" class="order-waiting">待介入</span>
+              <span v-else class="order-status">{{ item.statusDesc }}</span>
             </div>
             <div class="session-last">{{ item.lastContent }}</div>
           </div>
@@ -81,8 +82,8 @@
       <div class="placeholder-icon">💬</div>
       <div>选择左侧会话开始回复</div>
       <div class="hint">
-        「客服」里是用户的在线咨询；「订单」里是进行中的订单群聊，
-        学生、商家、骑手、客服在同一个会话里。
+        「客服」里是用户的在线咨询；「订单」里是每个订单的群聊（含已完成/已取消），
+        学生、商家、骑手、客服在同一个会话里，点进任意订单即代表客服介入。
       </div>
     </div>
 
@@ -108,6 +109,7 @@ import { ElMessage } from 'element-plus'
 import { onMounted, onUnmounted, ref } from 'vue'
 
 import {
+  interveneOrderRoom,
   listSupportRooms,
   markRoomRead,
   supportOrderRooms,
@@ -217,7 +219,16 @@ async function selectOrder(item: OrderRoom) {
     roomId: item.roomId,
     title: `订单群聊 · ${item.orderNo}`,
     sub: `${item.statusDesc} · 学生 / 商家 / 骑手 / 客服`,
-    assigneeName: '客服介入'
+    assigneeName: item.assigneeName || '我（客服）'
+  }
+  // 点开即介入：登记负责人 + 群里提示「客服 XX 已介入」
+  if (item.supportState !== 'SERVING') {
+    try {
+      await interveneOrderRoom(item.roomId)
+      item.supportState = 'SERVING'
+    } catch {
+      // 拦截器已提示
+    }
   }
   try {
     await markRoomRead(item.roomId)
@@ -412,6 +423,14 @@ onUnmounted(() => {
     grid-template-columns: 1fr;
     height: auto;
   }
+}
+.order-waiting {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: #fef0f0;
+  color: #e45656;
+  font-size: 11px;
 }
 .order-status {
   margin-left: 6px;

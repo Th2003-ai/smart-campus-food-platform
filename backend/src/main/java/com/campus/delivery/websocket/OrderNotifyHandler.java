@@ -155,7 +155,22 @@ public class OrderNotifyHandler extends TextWebSocketHandler {
             broadcastToRole("ADMIN", "CHAT", message);
         } else {
             chatService.participantList(roomId).forEach(pid -> sendToUser(pid, "CHAT", message));
+            // 客服介入后也要实时收到这条订单群聊的消息（客服不在 participants 里）
+            String assignee = chatService.sessionAssignee(roomId);
+            if (assignee != null) {
+                sendToUser(assignee, "CHAT", message);
+            }
         }
+    }
+
+    /** 用户申请客服介入：群成员收一条系统提示，同时通知全体客服刷新工作台 */
+    public void pushSupportRequest(String roomId, ChatMessage message) {
+        if (message != null) {
+            pushChat(roomId, message);
+        }
+        java.util.Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("roomId", roomId);
+        broadcastToRole("ADMIN", "SUPPORT_REQUEST", data);
     }
 
     /** 业务事件写一条系统消息并推给会话各方（下单 / 接单 / 配送 / 送达） */
