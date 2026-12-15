@@ -164,6 +164,80 @@
                     </excludes>
                 </configuration>
             </plugin>
+            <!-- 单元测试覆盖率：mvn test 生成 target/site/jacoco/index.html；
+                 mvn verify 对本期测试范围内的模块执行 ≥60% 行覆盖率门禁 -->
+            <plugin>
+                <groupId>org.jacoco</groupId>
+                <artifactId>jacoco-maven-plugin</artifactId>
+                <version>0.8.12</version>
+                <executions>
+                    <execution>
+                        <id>prepare-agent</id>
+                        <goals>
+                            <goal>prepare-agent</goal>
+                        </goals>
+                    </execution>
+                    <execution>
+                        <id>report</id>
+                        <phase>test</phase>
+                        <goals>
+                            <goal>report</goal>
+                        </goals>
+                        <configuration>
+                            <!-- 报告只呈现本期单元测试负责的模块，避免被未测试模块稀释 -->
+                            <includes>
+                                <include>**/OrderService.class</include>
+                                <include>**/OrderStateMachine.class</include>
+                                <include>**/OrderTimeoutQueue.class</include>
+                                <include>**/AuthService.class</include>
+                                <include>**/AuthInterceptor.class</include>
+                                <include>**/JwtUtils.class</include>
+                                <include>**/RecommendService.class</include>
+                                <include>**/HotRankService.class</include>
+                                <include>**/PaymentService.class</include>
+                                <include>**/PasswordGenerator.class</include>
+                                <include>**/MaskUtil.class</include>
+                                <include>**/OrderStatus.class</include>
+                            </includes>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>check</id>
+                        <phase>verify</phase>
+                        <goals>
+                            <goal>check</goal>
+                        </goals>
+                        <configuration>
+                            <rules>
+                                <rule>
+                                    <element>BUNDLE</element>
+                                    <includes>
+                                        <include>com.campus.delivery.modules.order.service.OrderService</include>
+                                        <include>com.campus.delivery.modules.order.service.OrderStateMachine</include>
+                                        <include>com.campus.delivery.modules.order.service.OrderTimeoutQueue</include>
+                                        <include>com.campus.delivery.modules.user.service.AuthService</include>
+                                        <include>com.campus.delivery.security.AuthInterceptor</include>
+                                        <include>com.campus.delivery.security.JwtUtils</include>
+                                        <include>com.campus.delivery.modules.ai.service.RecommendService</include>
+                                        <include>com.campus.delivery.modules.rank.service.HotRankService</include>
+                                        <include>com.campus.delivery.modules.payment.service.PaymentService</include>
+                                        <include>com.campus.delivery.common.util.PasswordGenerator</include>
+                                        <include>com.campus.delivery.common.util.MaskUtil</include>
+                                        <include>com.campus.delivery.common.enums.OrderStatus</include>
+                                    </includes>
+                                    <limits>
+                                        <limit>
+                                            <counter>LINE</counter>
+                                            <value>COVEREDRATIO</value>
+                                            <minimum>0.60</minimum>
+                                        </limit>
+                                    </limits>
+                                </rule>
+                            </rules>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>
