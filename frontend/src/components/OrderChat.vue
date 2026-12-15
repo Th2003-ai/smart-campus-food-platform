@@ -10,9 +10,10 @@
       v-if="visible"
       :room-id="orderId"
       :title="title"
-      subtitle="订单沟通 · 仅订单参与方可见"
+      subtitle="订单群聊 · 学生 / 商家 / 骑手 / 客服同群"
       height="calc(100vh - 120px)"
       :quick-phrases="quickPhrases"
+      support-action
     />
   </el-drawer>
 </template>

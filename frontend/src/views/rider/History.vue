@@ -25,6 +25,11 @@
           <template #default="{ row }">¥{{ money(row.totalAmount) }}</template>
         </el-table-column>
         <el-table-column prop="finishTime" label="完成时间" width="170" />
+        <el-table-column label="操作" width="100" fixed="right">
+          <template #default="{ row }">
+            <el-button size="small" text type="primary" @click="openChat(row.id)">群聊</el-button>
+          </template>
+        </el-table-column>
       </el-table>
 
       <el-pagination
@@ -37,6 +42,9 @@
         @current-change="load"
       />
     </el-card>
+
+    <!-- 历史订单也能回到同一个订单群聊 -->
+    <OrderChat v-model="chatVisible" :order-id="chatOrderId" title="订单群聊" />
   </div>
 </template>
 
@@ -45,11 +53,20 @@ import { onMounted, reactive, ref } from 'vue'
 
 import type { Order } from '@/api/order'
 import { listRiderOrders } from '@/api/rider'
+import OrderChat from '@/components/OrderChat.vue'
 import { money } from '@/utils/dict'
 
 const orders = ref<Order[]>([])
 const loading = ref(false)
 const page = reactive({ pageNum: 1, pageSize: 10, total: 0 })
+
+const chatVisible = ref(false)
+const chatOrderId = ref('')
+
+function openChat(orderId: string) {
+  chatOrderId.value = orderId
+  chatVisible.value = true
+}
 
 async function load() {
   loading.value = true

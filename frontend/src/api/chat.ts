@@ -68,17 +68,31 @@ export function listSupportRooms() {
   return get<SupportSession[]>('/chat/support/rooms')
 }
 
-/** 管理端：进行中的订单群聊（客服介入入口） */
+/** 管理端：订单群聊列表（客服介入入口） */
 export interface OrderRoom {
   roomId: string
   orderNo: string
   statusDesc: string
   lastContent: string
   lastTime: string
+  /** 客服介入状态：NONE 未申请 / WAITING 待介入 / SERVING 已介入 / CLOSED 已结案 */
+  supportState?: 'NONE' | 'WAITING' | 'SERVING' | 'CLOSED'
+  /** 已介入的客服昵称 */
+  assigneeName?: string | null
 }
 
 export function supportOrderRooms() {
   return get<OrderRoom[]>('/chat/support/order-rooms')
+}
+
+/** 申请客服介入（订单群聊里的顾客 / 商家 / 骑手） */
+export function requestSupport(roomId: string) {
+  return post<ChatMessage>(`/chat/${roomId}/support-request`, {})
+}
+
+/** 客服介入订单群聊（管理端） */
+export function interveneOrderRoom(roomId: string) {
+  return post<ChatMessage>(`/chat/support/order-rooms/${roomId}/intervene`, {})
 }
 
 /** 未读汇总：total 总数 + rooms 每个会话未读数 */
