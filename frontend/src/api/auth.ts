@@ -1,4 +1,19 @@
-import { post } from '@/utils/request'
+import { get, post } from '@/utils/request'
+
+/** 动态菜单项（后端 sys_menu） */
+export interface MenuItem {
+  id: string
+  parentId: string
+  menuName: string
+  path: string
+  icon?: string
+  sort?: number
+  perms?: string | null
+}
+
+export function getMyMenus() {
+  return get<MenuItem[]>('/auth/menus')
+}
 
 /** 登录入参（对应后端 LoginRequest） */
 export interface LoginParams {

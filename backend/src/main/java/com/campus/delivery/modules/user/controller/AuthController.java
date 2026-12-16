@@ -4,6 +4,7 @@ import com.campus.delivery.common.annotation.LimitBy;
 import com.campus.delivery.common.annotation.RateLimit;
 import com.campus.delivery.common.api.Result;
 import com.campus.delivery.modules.admin.entity.SysRole;
+import com.campus.delivery.modules.admin.service.MenuService;
 import com.campus.delivery.modules.admin.service.RoleService;
 import com.campus.delivery.modules.user.dto.LoginRequest;
 import com.campus.delivery.modules.user.dto.LoginResponse;
@@ -40,6 +41,13 @@ public class AuthController {
     private final AuthService authService;
     private final RateLimitInterceptor rateLimitInterceptor;
     private final RoleService roleService;
+    private final MenuService menuService;
+
+    @Operation(summary = "当前角色可见菜单", description = "动态菜单：按当前登录角色返回 sys_menu 中启用的菜单节点")
+    @GetMapping("/menus")
+    public Result<List<Map<String, Object>>> menus() {
+        return Result.ok(menuService.myMenus(UserContext.getRole()));
+    }
 
     @Operation(summary = "角色列表（公开）",
             description = "scope=register（默认）只返回可注册角色；scope=login 返回全部启用角色，供登录页渲染入口")

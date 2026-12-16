@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.campus.delivery.common.crypto.EncryptedStringTypeHandler;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -17,7 +18,7 @@ import java.util.List;
  * <p>主责：成员4（认证） / 成员1（学生资料）。
  */
 @Data
-@TableName("sys_user")
+@TableName(value = "sys_user", autoResultMap = true)
 public class SysUser implements Serializable {
 
     @TableId(value = "id", type = IdType.ASSIGN_UUID)
@@ -38,7 +39,8 @@ public class SysUser implements Serializable {
 
     private String nickname;
 
-    /** 手机号：返回前端前必须脱敏 */
+    /** 手机号：AES-GCM 入库加密，返回前脱敏 */
+    @TableField(typeHandler = EncryptedStringTypeHandler.class)
     private String phone;
 
     private String avatar;

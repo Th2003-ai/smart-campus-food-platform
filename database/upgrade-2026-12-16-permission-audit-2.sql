@@ -1,0 +1,24 @@
+-- 管理员 AI 配置/任务接口权限（2026-12-16 复查补齐）
+USE campus_ai_delivery;
+DELETE FROM sys_group_priv WHERE module='adminai' AND method='calls';
+INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GADMIN','adminai','calls');
+DELETE FROM sys_group_priv WHERE module='adminai' AND method='config';
+INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GADMIN','adminai','config');
+DELETE FROM sys_group_priv WHERE module='adminai' AND method='health';
+INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GADMIN','adminai','health');
+DELETE FROM sys_group_priv WHERE module='adminai' AND method='prompts';
+INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GADMIN','adminai','prompts');
+DELETE FROM sys_group_priv WHERE module='adminai' AND method='reloadPrompts';
+INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GADMIN','adminai','reloadPrompts');
+DELETE FROM sys_group_priv WHERE module='adminai' AND method='saveConfig';
+INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GADMIN','adminai','saveConfig');
+DELETE FROM sys_group_priv WHERE module='adminai' AND method='test';
+INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GADMIN','adminai','test');
+DELETE FROM sys_group_priv WHERE module='admintask' AND method='list';
+INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GADMIN','admintask','list');
+DELETE FROM sys_group_priv WHERE module='admintask' AND method='logs';
+INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GADMIN','admintask','logs');
+DELETE FROM sys_group_priv WHERE module='admintask' AND method='run';
+INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GADMIN','admintask','run');
+DELETE FROM sys_group_priv WHERE module='admintask' AND method='toggle';
+INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GADMIN','admintask','toggle');

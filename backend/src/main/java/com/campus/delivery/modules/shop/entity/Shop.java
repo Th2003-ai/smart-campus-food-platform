@@ -1,9 +1,11 @@
 package com.campus.delivery.modules.shop.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
+import com.campus.delivery.common.crypto.EncryptedStringTypeHandler;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -14,7 +16,7 @@ import java.time.LocalDateTime;
  * 店铺表。主责：成员2。
  */
 @Data
-@TableName("shop")
+@TableName(value = "shop", autoResultMap = true)
 public class Shop implements Serializable {
 
     @TableId(value = "id", type = IdType.ASSIGN_UUID)
@@ -33,6 +35,7 @@ public class Shop implements Serializable {
 
     private String address;
 
+    @TableField(typeHandler = EncryptedStringTypeHandler.class)
     private String phone;
 
     private String notice;

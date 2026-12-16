@@ -259,7 +259,8 @@ public class EsSyncService {
         if (index.exists()) {
             index.delete();
         }
-        index.create();
+        // 使用实体 @Field 上的 IK 分词器与字段类型生成显式 mapping，而不是动态映射
+        index.createWithMapping();
     }
 
     private long count(Class<?> docType) {

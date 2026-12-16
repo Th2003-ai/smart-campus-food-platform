@@ -42,6 +42,10 @@ temp/
 
 # ---------- 上传文件与缓存 ----------
 uploads/
+# CDC 运行态偏移量/表结构历史，因机器而异，启动时自动生成，不提交
+backend/data/
+# 个人备份压缩包，不提交
+README.zip
 *.tmp
 *.bak
 # Redis 快照：如果 redis-server 是在项目目录下启动的，dump.rdb 会落在这里

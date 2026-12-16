@@ -187,6 +187,18 @@ export interface MenuFlat {
   perms?: string
   icon?: string
   sort?: number
+  visible?: number
+  status?: number
+}
+
+/** 新增或修改菜单 */
+export function saveMenu(data: Partial<MenuFlat>) {
+  return post<MenuFlat>('/admin/menu', data)
+}
+
+/** 删除菜单 */
+export function deleteMenu(id: string) {
+  return del<void>(`/admin/menu/${id}`)
 }
 
 /** 菜单树形结构（目录→菜单→按钮） */

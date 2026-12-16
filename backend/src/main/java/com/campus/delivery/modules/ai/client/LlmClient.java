@@ -1,6 +1,7 @@
 package com.campus.delivery.modules.ai.client;
 
 import com.campus.delivery.common.exception.BusinessException;
+import com.campus.delivery.common.security.OutboundUrlGuard;
 import com.campus.delivery.config.LlmProperties;
 import com.campus.delivery.modules.ai.service.AiCallLogService;
 import com.campus.delivery.modules.ai.service.AiConfigService;
@@ -142,6 +143,7 @@ public class LlmClient {
      */
     public String chat(String capability, String systemPrompt, String userPrompt) {
         AiConfigService.Effective cfg = requireConfig();
+        OutboundUrlGuard.validate(cfg.apiUrl());
         Map<String, Object> body = baseBody(cfg, systemPrompt, userPrompt);
         return execute(capability, cfg, body);
     }
@@ -164,6 +166,7 @@ public class LlmClient {
     /** 流式对话（标注能力名） */
     public void chatStream(String capability, String systemPrompt, String userPrompt, Consumer<String> onDelta) {
         AiConfigService.Effective cfg = requireConfig();
+        OutboundUrlGuard.validate(cfg.apiUrl());
         ensureTemplates(cfg);
         RestTemplate template = this.streamTemplate;
 

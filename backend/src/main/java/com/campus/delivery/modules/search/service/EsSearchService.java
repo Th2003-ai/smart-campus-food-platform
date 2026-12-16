@@ -73,7 +73,7 @@ public class EsSearchService {
         }
         try {
             String filter = StringUtils.hasText(shopId)
-                    ? ",{\"term\":{\"shopId.keyword\":\"" + escape(shopId) + "\"}}"
+                    ? ",{\"term\":{\"shopId\":\"" + escape(shopId) + "\"}}"
                     : "";
             String json = "{\"bool\":{"
                     + "\"must\":[{\"multi_match\":{\"query\":" + quote(keyword.trim())
@@ -161,9 +161,9 @@ public class EsSearchService {
         try {
             int pageSize = Math.min(Math.max(size, 1), 100);
             String filter = StringUtils.hasText(shopId)
-                    ? ",{\"term\":{\"shopId.keyword\":\"" + escape(shopId) + "\"}}"
+                    ? ",{\"term\":{\"shopId\":\"" + escape(shopId) + "\"}}"
                     : "";
-            String sort = "\"sort\":[{\"_score\":\"desc\"},{\"monthlySales\":\"desc\"},{\"id.keyword\":\"asc\"}]";
+            String sort = "\"sort\":[{\"_score\":\"desc\"},{\"monthlySales\":\"desc\"},{\"id\":\"asc\"}]";
             String after = "";
             if (StringUtils.hasText(searchAfter)) {
                 JsonNode node = objectMapper.readTree(searchAfter);

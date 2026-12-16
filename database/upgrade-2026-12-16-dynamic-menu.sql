@@ -1,0 +1,57 @@
+﻿-- 动态菜单数据（2026-12-16）：菜单与前端实际路由对齐；/auth/menus 按角色返回
+USE campus_ai_delivery;
+DELETE FROM sys_menu;
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('100','0','学生端',0,NULL,NULL,10,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M10001','100','首页点餐',1,'/student/home','Dish',10,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M10002','100','AI 点餐',1,'/student/ai-order','ChatDotRound',20,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M10003','100','拍照识菜',1,'/student/dish-recognize','Camera',30,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M10004','100','语音点餐',1,'/student/voice','Microphone',40,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M10005','100','搜索',1,'/student/search','Search',50,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M10006','100','购物车',1,'/student/cart','ShoppingCart',60,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M10007','100','我的订单',1,'/student/orders','List',70,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M10008','100','饮食分析',1,'/student/diet-report','PieChart',80,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M10009','100','消息',1,'/student/messages','ChatLineRound',90,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M10010','100','智能客服',1,'/student/chat','Service',100,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M10011','100','个人中心',1,'/student/profile','User',110,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('200','0','商户端',0,NULL,NULL,10,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M20001','200','经营概览',1,'/merchant/dashboard','DataAnalysis',10,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M20002','200','经营分析',1,'/merchant/analytics','TrendCharts',20,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M20003','200','库存管理',1,'/merchant/stock','Box',30,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M20004','200','订单处理',1,'/merchant/orders','Tickets',40,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M20005','200','菜品管理',1,'/merchant/dishes','Dish',50,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M20006','200','评价管理',1,'/merchant/reviews','ChatDotRound',60,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M20007','200','AI 经营助手',1,'/merchant/ai-report','MagicStick',70,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M20008','200','店铺设置',1,'/merchant/shop','Shop',80,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('300','0','骑手端',0,NULL,NULL,10,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M30001','300','抢单大厅',1,'/rider/hall','Flag',10,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M30002','300','配送中',1,'/rider/delivering','Bicycle',20,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M30003','300','历史订单',1,'/rider/history','Document',30,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M30004','300','我的收入',1,'/rider/income','Wallet',40,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M30005','300','个人中心',1,'/rider/profile','User',50,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('400','0','管理端',0,NULL,NULL,10,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M40001','400','任务中心',1,'/admin/tasks','List',10,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M40002','400','AI 配置',1,'/admin/ai-config','MagicStick',20,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M40003','400','数据看板',1,'/admin/dashboard','DataAnalysis',30,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M40004','400','商户审核',1,'/admin/merchants','Shop',40,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M40005','400','骑手审核',1,'/admin/riders','Avatar',50,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M40006','400','店铺管理',1,'/admin/shops','Shop',60,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M40007','400','知识库',1,'/admin/knowledge','Collection',70,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M40008','400','客服工单',1,'/admin/tickets','Tickets',80,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M40009','400','客服工作台',1,'/admin/support','Service',90,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M40010','400','系统配置',1,'/admin/config','Setting',100,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M40011','400','用户组权限',1,'/admin/groups','UserFilled',110,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M40012','400','菜单管理',1,'/admin/menu','Menu',120,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M40013','400','角色管理',1,'/admin/roles','Avatar',130,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M40014','400','权限管理',1,'/admin/permissions','Lock',140,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M40015','400','操作日志',1,'/admin/logs','Document',150,1,1);
+INSERT INTO sys_menu (id,parent_id,menu_name,menu_type,path,icon,sort,visible,status) VALUES ('M40016','400','运维看板',1,'/admin/monitor','Monitor',160,1,1);
+DELETE FROM sys_group_priv WHERE module='auth' AND method='menus';
+INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GSTUDENT','auth','menus');
+INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GMERCHANT','auth','menus');
+INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GRIDER','auth','menus');
+INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GADMIN','auth','menus');
+
+-- 菜单管理（新增/修改、删除）权限
+DELETE FROM sys_group_priv WHERE module='menu' AND method IN ('save','remove');
+INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GADMIN','menu','save'),('GADMIN','menu','remove');
+

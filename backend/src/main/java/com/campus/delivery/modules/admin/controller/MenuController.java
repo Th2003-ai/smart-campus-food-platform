@@ -9,6 +9,10 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -38,5 +42,18 @@ public class MenuController {
     @GetMapping("/list")
     public Result<List<SysMenu>> list() {
         return Result.ok(menuService.list());
+    }
+
+    @Operation(summary = "新增或修改菜单")
+    @PostMapping
+    public Result<SysMenu> save(@RequestBody SysMenu menu) {
+        return Result.ok(menuService.save(menu));
+    }
+
+    @Operation(summary = "删除菜单")
+    @DeleteMapping("/{id}")
+    public Result<Void> remove(@PathVariable String id) {
+        menuService.remove(id);
+        return Result.ok();
     }
 }

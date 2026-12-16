@@ -51,6 +51,103 @@ public class MenuService {
                 .orderByAsc(SysMenu::getId));
     }
 
+    /** 新增或修改菜单（动态菜单管理） */
+    public SysMenu save(SysMenu menu) {
+        if (menu == null || menu.getMenuName() == null || menu.getMenuName().isBlank()) {
+            throw new com.campus.delivery.common.exception.BusinessException(
+                    com.campus.delivery.common.api.ResultCode.PARAM_ERROR.getCode(), "菜单名称不能为空");
+        }
+        if (menu.getParentId() == null) {
+            menu.setParentId(ROOT_PARENT_ID);
+        }
+        if (menu.getMenuType() == null) {
+            menu.setMenuType(1);
+        }
+        if (menu.getSort() == null) {
+            menu.setSort(0);
+        }
+        if (menu.getVisible() == null) {
+            menu.setVisible(1);
+        }
+        if (menu.getStatus() == null) {
+            menu.setStatus(1);
+        }
+        if (menu.getId() == null || menu.getId().isBlank()) {
+            menu.setId(null);
+            sysMenuMapper.insert(menu);
+        } else {
+            sysMenuMapper.updateById(menu);
+        }
+        return menu;
+    }
+
+    /** 删除菜单；存在子节点时禁止删除 */
+    public void remove(String id) {
+        Long childCount = sysMenuMapper.selectCount(new LambdaQueryWrapper<SysMenu>()
+                .eq(SysMenu::getParentId, id));
+        if (childCount != null && childCount > 0) {
+            throw new com.campus.delivery.common.exception.BusinessException(
+                    com.campus.delivery.common.api.ResultCode.PARAM_ERROR.getCode(), "请先删除子菜单");
+        }
+        sysMenuMapper.deleteById(id);
+    }
+
+    /**
+     * 当前角色可见的动态菜单：按角色找到对应端根目录，只返回启用的菜单节点。
+     * 前端 AppShell 用该接口渲染导航，不再写死菜单。
+     */
+    public List<Map<String, Object>> myMenus(String role) {
+        String key = role == null ? "" : role.trim().toUpperCase();
+        String rootName = switch (key) {
+            case "STUDENT" -> "学生端";
+            case "MERCHANT" -> "商户端";
+            case "RIDER" -> "骑手端";
+            case "ADMIN" -> "管理端";
+            default -> "";
+        };
+        List<SysMenu> all = sysMenuMapper.selectList(new LambdaQueryWrapper<SysMenu>()
+                .eq(SysMenu::getStatus, 1)
+                .eq(SysMenu::getVisible, 1)
+                .orderByAsc(SysMenu::getSort)
+                .orderByAsc(SysMenu::getId));
+        SysMenu root = all.stream()
+                .filter(m -> ROOT_PARENT_ID.equals(m.getParentId()))
+                .filter(m -> rootName.equals(m.getMenuName()))
+                .findFirst().orElse(null);
+        if (root == null) {
+            return List.of();
+        }
+        // 收集根节点及其全部后代，菜单节点才返回给前端导航
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+        ids.add(root.getId());
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (SysMenu m : all) {
+                if (ids.contains(m.getParentId()) && ids.add(m.getId())) {
+                    changed = true;
+                }
+            }
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (SysMenu m : all) {
+            if (ids.contains(m.getId()) && !ROOT_PARENT_ID.equals(m.getParentId())
+                    && m.getMenuType() != null && m.getMenuType() == 1
+                    && m.getPath() != null && !m.getPath().isBlank()) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("id", m.getId());
+                item.put("parentId", m.getParentId());
+                item.put("menuName", m.getMenuName());
+                item.put("path", m.getPath());
+                item.put("icon", m.getIcon());
+                item.put("sort", m.getSort());
+                item.put("perms", m.getPerms());
+                result.add(item);
+            }
+        }
+        return result;
+    }
+
     /**
      * 核心算法：把平铺的菜单列表组装成多叉树。
      *

@@ -1,0 +1,69 @@
+{
+  "time": "2026-12-16T12:06:27.759Z",
+  "functional": {
+    "missingToken": {
+      "label": "missing-token",
+      "rejected": true,
+      "ms": 9
+    },
+    "invalidToken": {
+      "label": "invalid-token",
+      "rejected": true,
+      "ms": 4
+    },
+    "pong": {
+      "ok": true,
+      "rttMs": 4
+    },
+    "push": {
+      "ok": true,
+      "latencyMs": 29,
+      "messageId": "46d9d65ff8f4627aac4455e74ddc9068"
+    }
+  },
+  "perf": [
+    {
+      "connections": 50,
+      "opened": 50,
+      "connectWallMs": 39,
+      "connectAvgMs": 27,
+      "connectP95Ms": 33,
+      "pingOk": 50,
+      "pingAvgMs": 7,
+      "pingP95Ms": 7,
+      "pushReceived": 50,
+      "pushAvgMs": 23,
+      "pushP95Ms": 28
+    },
+    {
+      "connections": 100,
+      "opened": 100,
+      "connectWallMs": 102,
+      "connectAvgMs": 87,
+      "connectP95Ms": 89,
+      "pingOk": 100,
+      "pingAvgMs": 10,
+      "pingP95Ms": 13,
+      "pushReceived": 100,
+      "pushAvgMs": 28,
+      "pushP95Ms": 31
+    },
+    {
+      "connections": 200,
+      "opened": 200,
+      "connectWallMs": 134,
+      "connectAvgMs": 113,
+      "connectP95Ms": 114,
+      "pingOk": 200,
+      "pingAvgMs": 13,
+      "pingP95Ms": 16,
+      "pushReceived": 200,
+      "pushAvgMs": 24,
+      "pushP95Ms": 29
+    }
+  ],
+  "crossInstance": {
+    "ok": true,
+    "latencyMs": 96
+  }
+}

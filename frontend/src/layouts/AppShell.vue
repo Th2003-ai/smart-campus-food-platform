@@ -138,12 +138,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watchEffect } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch, watchEffect } from 'vue'
 import { ElMessage, ElNotification } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 
 import { updateWorkStatus } from '@/api/rider'
 import { unreadSummary } from '@/api/chat'
+import { getMyMenus } from '@/api/auth'
 import { useCartStore } from '@/store/cart'
 import { useUserStore } from '@/store/user'
 import { OrderSocket } from '@/utils/websocket'
@@ -282,7 +283,28 @@ const NAV: Record<string, NavItem[]> = {
   ]
 }
 
-const navItems = computed<NavItem[]>(() => NAV[portal.value] || NAV.STUDENT)
+const navItems = computed<NavItem[]>(() => dynamicNav.value?.length ? dynamicNav.value : (NAV[portal.value] || NAV.STUDENT))
+
+/** 动态菜单：从 sys_menu 读取当前角色启用的菜单；接口失败时回退本地 NAV */
+const dynamicNav = ref<NavItem[] | null>(null)
+const ICON_BY_PATH: Record<string, string> = {}
+Object.values(NAV).flat().forEach((item) => { ICON_BY_PATH[item.path] = item.icon })
+async function loadMenus() {
+  try {
+    const list = await getMyMenus()
+    const items = list
+      .filter((m) => m && m.path)
+      .map((m) => ({
+        label: m.menuName,
+        path: m.path,
+        icon: ICON_BY_PATH[m.path] || '•'
+      }))
+    dynamicNav.value = items.length ? items : null
+  } catch {
+    dynamicNav.value = null
+  }
+}
+watch(portal, () => { loadMenus() }, { immediate: true })
 
 const tabs = [
   { label: '首页', path: '/student/home', icon: '🏠' },

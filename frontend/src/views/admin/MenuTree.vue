@@ -11,6 +11,7 @@
             </el-radio-group>
             <el-button size="small" @click="expandAll">全部展开</el-button>
             <el-button size="small" @click="collapseAll">全部收起</el-button>
+            <el-button size="small" type="success" @click="openCreate">新增菜单</el-button>
             <el-button size="small" type="primary" :loading="loading" @click="load">刷新</el-button>
           </div>
         </div>
@@ -64,6 +65,10 @@
             <el-tag :type="typeTagType(data.menuType)" size="small" effect="plain">{{ data.typeText }}</el-tag>
             <span v-if="data.path" class="node-path">{{ data.path }}</span>
             <code v-if="data.perms" class="node-perms">{{ data.perms }}</code>
+            <span class="node-actions">
+              <el-button link type="primary" size="small" @click.stop="openEditById(data.id)">编辑</el-button>
+              <el-button link type="danger" size="small" @click.stop="removeById(data.id)">删除</el-button>
+            </span>
           </span>
         </template>
       </el-tree>
@@ -80,15 +85,55 @@
         </el-table-column>
         <el-table-column prop="path" label="路由地址" min-width="160" show-overflow-tooltip />
         <el-table-column prop="perms" label="权限标识" min-width="160" show-overflow-tooltip />
+        <el-table-column label="操作" width="130">
+          <template #default="{ row }">
+            <el-button link type="primary" size="small" @click="openEdit(row)">编辑</el-button>
+            <el-button link type="danger" size="small" @click="removeRow(row)">删除</el-button>
+          </template>
+        </el-table-column>
       </el-table>
     </el-card>
+
+    <el-dialog v-model="dialogVisible" :title="form.id ? '编辑菜单' : '新增菜单'" width="520px">
+      <el-form label-width="90px">
+        <el-form-item label="父节点 ID">
+          <el-input v-model="form.parentId" placeholder="根目录为 0" />
+        </el-form-item>
+        <el-form-item label="菜单名称">
+          <el-input v-model="form.menuName" />
+        </el-form-item>
+        <el-form-item label="类型">
+          <el-select v-model="form.menuType" style="width: 100%">
+            <el-option label="目录" :value="0" />
+            <el-option label="菜单" :value="1" />
+            <el-option label="按钮" :value="2" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="路由地址">
+          <el-input v-model="form.path" placeholder="/student/home" />
+        </el-form-item>
+        <el-form-item label="权限标识">
+          <el-input v-model="form.perms" placeholder="可选；如 admin:audit:pass" />
+        </el-form-item>
+        <el-form-item label="图标">
+          <el-input v-model="form.icon" placeholder="Element Plus 图标名" />
+        </el-form-item>
+        <el-form-item label="排序">
+          <el-input-number v-model="form.sort" :min="0" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ElTree, ElMessage } from 'element-plus'
-import { menuList, menuTree, type MenuFlat, type MenuNode } from '@/api/admin'
+import { ElMessage, ElMessageBox, ElTree } from 'element-plus'
+import { deleteMenu, menuList, menuTree, saveMenu, type MenuFlat, type MenuNode } from '@/api/admin'
 
 const treeRef = ref<InstanceType<typeof ElTree>>()
 const treeData = ref<MenuNode[]>([])
@@ -96,6 +141,48 @@ const flatData = ref<MenuFlat[]>([])
 const loading = ref(false)
 const viewMode = ref<'tree' | 'flat'>('tree')
 const treeProps = { label: 'label', children: 'children' }
+const dialogVisible = ref(false)
+const saving = ref(false)
+const form = ref<Partial<MenuFlat>>({})
+
+function openCreate() {
+  form.value = { parentId: '100', menuType: 1, visible: 1, status: 1, sort: 10 }
+  dialogVisible.value = true
+}
+
+function openEdit(row: MenuFlat) {
+  form.value = { ...row }
+  dialogVisible.value = true
+}
+
+function openEditById(id: string) {
+  const row = flatData.value.find((x) => x.id === id)
+  if (row) openEdit(row)
+}
+
+async function save() {
+  saving.value = true
+  try {
+    await saveMenu(form.value)
+    ElMessage.success('保存成功')
+    dialogVisible.value = false
+    await load()
+  } finally {
+    saving.value = false
+  }
+}
+
+async function removeRow(row: MenuFlat) {
+  await ElMessageBox.confirm(`确定删除菜单「${row.menuName}」吗？`, '提示', { type: 'warning' })
+  await deleteMenu(row.id)
+  ElMessage.success('删除成功')
+  await load()
+}
+
+async function removeById(id: string) {
+  const row = flatData.value.find((x) => x.id === id)
+  if (row) await removeRow(row)
+}
 
 /** 根节点数量（四端目录） */
 const roots = computed(() => treeData.value.length)

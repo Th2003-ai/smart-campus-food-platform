@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.campus.delivery.common.api.ResultCode;
 import com.campus.delivery.common.exception.BusinessException;
+import com.campus.delivery.common.security.XssSanitizer;
 import com.campus.delivery.modules.chat.entity.ChatGroup;
 import com.campus.delivery.modules.chat.entity.ChatGroupMember;
 import com.campus.delivery.modules.chat.entity.ChatMessage;
@@ -342,7 +343,7 @@ public class ChatService {
         if (type != 1 && type != 2) {
             throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "不支持的消息类型");
         }
-        String text = content.trim();
+        String text = XssSanitizer.clean(content.trim());
         if (text.isEmpty()) {
             throw new BusinessException(ResultCode.PARAM_ERROR);
         }
