@@ -11,6 +11,7 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 
 import jakarta.validation.ConstraintViolation;
@@ -77,6 +78,18 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NoHandlerFoundException.class)
     public Result<Void> handleNoHandlerFound(NoHandlerFoundException e) {
         return Result.fail(ResultCode.NOT_FOUND);
+    }
+
+    /**
+     * 上传体积超过 multipart 限制（单文件 20MB / 单请求 100MB）。
+     *
+     * <p>这个异常在**解析 multipart 阶段**就抛出，进不了 Controller，不单独处理的话会落到
+     * 兜底分支变成「系统异常 500」，排查时完全看不出是文件太大。这里返回 413 与明确文案。
+     */
+    @ExceptionHandler(MaxUploadSizeExceededException.class)
+    public Result<Void> handleMaxUploadSize(MaxUploadSizeExceededException e) {
+        log.warn("上传体积超限: {}", e.getMessage());
+        return Result.fail(413, "上传内容超过大小限制（单文件 20MB，单次请求 100MB）");
     }
 
     /** 兜底：不把堆栈细节暴露给前端 */
