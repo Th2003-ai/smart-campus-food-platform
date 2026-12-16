@@ -1,0 +1,178 @@
+x-backend-env: &backend-env
+  SPRING_PROFILES_ACTIVE: dev
+  TZ: Asia/Shanghai
+  DB_HOST: mysql
+  DB_PORT: 3306
+  DB_NAME: campus_ai_delivery
+  DB_USERNAME: root
+  DB_PASSWORD: ${DB_PASSWORD:-Campus@123456}
+  REDIS_HOST: redis
+  REDIS_PORT: 6379
+  ES_URIS: http://elasticsearch:9200
+  CAMPUS_ES_ENABLED: "true"
+  CAMPUS_ES_SYNC_MS: "60000"
+  # 容器里只运行应用和 ES 直连；CDC/Kafka 作为可选扩展，避免依赖 binlog 账号
+  CAMPUS_CDC_ENABLED: "false"
+  CAMPUS_MQ_KAFKA_ENABLED: "false"
+  CAMPUS_MQ_RABBIT_ENABLED: "true"
+  RABBIT_HOST: rabbitmq
+  RABBIT_PORT: 5672
+  RABBIT_USERNAME: campus
+  RABBIT_PASSWORD: Campus@2026
+  JASYPT_ENCRYPTOR_PASSWORD: ${JASYPT_ENCRYPTOR_PASSWORD:-campus-demo}
+  UPLOAD_LOCAL_PATH: /app/uploads
+  LOG_PATH: /app/logs
+  LLM_API_KEY: ${LLM_API_KEY:-}
+  LLM_API_URL: ${LLM_API_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}
+  LLM_MODEL: ${LLM_MODEL:-qwen-plus}
+
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: campus-mysql
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-Campus@123456}
+      MYSQL_DATABASE: campus_ai_delivery
+      TZ: Asia/Shanghai
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./deploy/mysql-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$${MYSQL_ROOT_PASSWORD} --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:5-alpine
+    container_name: campus-redis
+    command: redis-server --appendonly yes
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  elasticsearch:
+    build:
+      context: ./deploy/elasticsearch
+    container_name: campus-es
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+      TZ: Asia/Shanghai
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'echo > /dev/tcp/127.0.0.1/9200'"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
+  rabbitmq:
+    image: rabbitmq:3.12-management-alpine
+    container_name: campus-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: campus
+      RABBITMQ_DEFAULT_PASS: Campus@2026
+      TZ: Asia/Shanghai
+    ports:
+      - "15672:15672"
+    volumes:
+      - rabbit-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  backend1:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: campus-backend1
+    environment:
+      <<: *backend-env
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    volumes:
+      - backend-uploads:/app/uploads
+      - backend1-logs:/app/logs
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:8080/api/shops?pageNum=1&pageSize=1' >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  backend2:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: campus-backend2
+    environment:
+      <<: *backend-env
+    depends_on:
+      backend1:
+        condition: service_healthy
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      elasticsearch:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    volumes:
+      - backend-uploads:/app/uploads
+      - backend2-logs:/app/logs
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:8080/api/shops?pageNum=1&pageSize=1' >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  nginx:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    container_name: campus-nginx
+    depends_on:
+      backend1:
+        condition: service_healthy
+      backend2:
+        condition: service_healthy
+    ports:
+      - "8088:80"
+    restart: unless-stopped
+
+volumes:
+  mysql-data:
+  redis-data:
+  es-data:
+  rabbit-data:
+  backend-uploads:
+  backend1-logs:
+  backend2-logs:

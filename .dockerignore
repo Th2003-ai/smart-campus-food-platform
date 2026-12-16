@@ -1,0 +1,13 @@
+.git
+.idea
+backend
+database
+docs
+perf
+logs
+uploads
+README.zip
+frontend/node_modules
+frontend/dist
+frontend/.env.local
+*.iml
