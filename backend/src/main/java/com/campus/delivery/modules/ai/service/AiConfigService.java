@@ -183,8 +183,22 @@ public class AiConfigService {
         }
         boolean rowEnabled = row.getStatus() == null || row.getStatus() == 1;
         String rowKey = row.getApiKey();
-        // data.sql 里预置的是占位符 Key（PLEASE_SET_API_KEY_IN_ADMIN_CONSOLE）。
-        // 如果直接拿它当生效配置，会把环境变量里配好的真 Key 顶掉，导致「明明配了却调不通」。
+        // data.sql 预置的整行都是占位符（api.example.com / your-model-name / PLEASE_SET…）。
+        // 只要地址和 Key 都还是占位符，就整行视为未配置、直接用 yml，否则会把配好的真地址顶掉。
+        if (isPlaceholderApiUrl(row.getApiUrl()) && isPlaceholderKey(rowKey)) {
+            return new Effective(
+                    properties.getProvider(),
+                    properties.getApiUrl(),
+                    properties.getApiKey(),
+                    properties.getModel(),
+                    properties.getTemperature() == null ? 0.7D : properties.getTemperature(),
+                    properties.getMaxTokens() == null ? 2048 : properties.getMaxTokens(),
+                    properties.getTimeoutMs() == null ? 45000 : properties.getTimeoutMs(),
+                    properties.isEnabled(),
+                    "YAML",
+                    row.getUpdateTime());
+        }
+        // Key 是占位符但地址是真的：只把 Key 换成 yml 里的真 Key，其余仍用数据库配置。
         String effectiveKey = (StringUtils.hasText(rowKey) && !isPlaceholderKey(rowKey))
                 ? rowKey : properties.getApiKey();
         return new Effective(
@@ -211,6 +225,19 @@ public class AiConfigService {
                 || upper.contains("YOUR_API_KEY")
                 || upper.contains("YOUR-API-KEY")
                 || upper.contains("XXXX");
+    }
+
+    /** 判断是否是文档里预置的占位地址（api.example.com 之类） */
+    private boolean isPlaceholderApiUrl(String url) {
+        if (!StringUtils.hasText(url)) {
+            return true;
+        }
+        String lower = url.trim().toLowerCase();
+        return lower.contains("api.example.com")
+                || lower.contains("example.com")
+                || lower.contains("/your-")
+                || lower.contains("change-me")
+                || lower.contains("placeholder");
     }
 
     private void validate(AiConfigRequest request) {

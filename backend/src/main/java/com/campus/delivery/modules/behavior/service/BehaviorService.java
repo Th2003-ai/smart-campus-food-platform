@@ -98,15 +98,31 @@ public class BehaviorService {
 
     /** Flink 实时热度榜（Redis ZSet），顺带补上菜名/价格/图片，前端可直接渲染 */
     public List<Map<String, Object>> flinkHot(int limit) {
+        int top = Math.max(1, limit);
         Set<org.springframework.data.redis.core.ZSetOperations.TypedTuple<String>> tuples =
-                redis.opsForZSet().reverseRangeWithScores(FLINK_HOT_KEY, 0, Math.max(1, limit) - 1);
+                redis.opsForZSet().reverseRangeWithScores(FLINK_HOT_KEY, 0, top - 1);
+        // 统一成 (dishId, 热度) 两种来源：Flink 写入的 ZSet，或库内 24h 聚合兜底
+        List<String> ids = new ArrayList<>();
+        List<Long> heats = new ArrayList<>();
+        if (tuples != null && !tuples.isEmpty()) {
+            for (var t : tuples) {
+                ids.add(t.getValue());
+                heats.add(t.getScore() == null ? 0L : t.getScore().longValue());
+            }
+        } else {
+            // Flink 作业是独立 main，不随 Spring 启动；ZSet 未写入或过期时用库内聚合兜底，
+            // 保证首页热门榜不空窗，Flink 起来后自动回到实时口径。
+            for (Map<String, Object> m : hotDishes(24, top, ACTION_VIEW)) {
+                ids.add(String.valueOf(m.get("dishId")));
+                Object c = m.get("count");
+                heats.add(c instanceof Number n ? n.longValue() : 0L);
+            }
+        }
         List<Map<String, Object>> list = new ArrayList<>();
-        if (tuples == null || tuples.isEmpty()) {
+        if (ids.isEmpty()) {
             return list;
         }
         // 一次批量查菜，避免 N+1；菜品被下架/删除时只留 id 和热度，不报错
-        List<String> ids = new ArrayList<>();
-        tuples.forEach(t -> ids.add(t.getValue()));
         Map<String, Dish> dishMap = new LinkedHashMap<>();
         try {
             dishMapper.selectList(new LambdaQueryWrapper<Dish>().in(Dish::getId, ids))
@@ -114,13 +130,12 @@ public class BehaviorService {
         } catch (Exception e) {
             log.warn("【行为采集】热度榜补菜名失败，仅返回 id: {}", e.toString());
         }
-        int rank = 1;
-        for (var t : tuples) {
+        for (int i = 0; i < ids.size(); i++) {
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("rank", rank++);
-            row.put("dishId", t.getValue());
-            row.put("heat", t.getScore() == null ? 0 : t.getScore().longValue());
-            Dish dish = dishMap.get(t.getValue());
+            row.put("rank", i + 1);
+            row.put("dishId", ids.get(i));
+            row.put("heat", heats.get(i));
+            Dish dish = dishMap.get(ids.get(i));
             if (dish != null) {
                 row.put("dishName", dish.getDishName());
                 row.put("price", dish.getPrice());

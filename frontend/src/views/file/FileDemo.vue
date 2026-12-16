@@ -437,6 +437,13 @@ const downloadState = reactive<Record<string, DownloadState>>({})
 const downloadParts = new Map<string, Uint8Array[]>()
 
 async function loadFiles() {
+  // 本页无需登录即可上传/下载，但「历史文件列表」接口要求登录；
+  // 未登录直接调用会记一条红色失败日志，演示时看起来像系统坏了。
+  if (!sessionStorage.getItem('campus_token')) {
+    files.value = []
+    appendLog('未登录：文件列表为空（上传/下载本身不需要登录，看历史列表请先登录）')
+    return
+  }
   try {
     const page = await listFiles(1, 50)
     files.value = page.list
