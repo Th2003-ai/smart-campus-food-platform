@@ -351,6 +351,7 @@ public class ChatService {
                     "消息不能超过 " + MAX_CONTENT_LENGTH + " 字");
         }
         text = maskContact(text);
+        checkRate(fromUserId);
         if (isSupportRoom(orderId)) {
             boolean owner = fromUserId.equals(supportOwner(orderId));
             boolean admin = "ADMIN".equalsIgnoreCase(fromRole);
@@ -365,6 +366,7 @@ public class ChatService {
         message.setOrderId(orderId);
         message.setFromUserId(fromUserId);
         message.setFromRole(fromRole == null ? "UNKNOWN" : fromRole);
+        message.setFromUserName(senderName(fromUserId, fromRole));
         message.setMsgType(type);
         message.setContent(text);
         message.setCreateTime(LocalDateTime.now());
@@ -414,6 +416,7 @@ public class ChatService {
         message.setOrderId(roomId);
         message.setFromUserId("SYSTEM");
         message.setFromRole("SYSTEM");
+        message.setFromUserName("系统");
         message.setMsgType(3);
         message.setContent(content.trim());
         message.setCreateTime(LocalDateTime.now());
@@ -491,6 +494,40 @@ public class ChatService {
             return null;
         }
         return session.getAssigneeId();
+    }
+
+    /** 同一人在 60 秒内的发言上限，防刷屏 */
+    private static final int RATE_LIMIT_PER_MINUTE = 30;
+    private static final String RATE_KEY = "cache:chat:rate:";
+
+    /** 发送限流：Redis 计数 60 秒窗口；Redis 不可用时放行，不阻断聊天 */
+    private void checkRate(String userId) {
+        try {
+            String key = RATE_KEY + userId;
+            Long count = redisTemplate.opsForValue().increment(key);
+            if (count != null && count == 1L) {
+                redisTemplate.expire(key, Duration.ofMinutes(1));
+            }
+            if (count != null && count > RATE_LIMIT_PER_MINUTE) {
+                throw new BusinessException(ResultCode.PARAM_ERROR.getCode(), "发得太快啦，歇一歇再发");
+            }
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            log.debug("聊天限流检查失败，放行: {}", e.getMessage());
+        }
+    }
+
+    /** 发送人显示名快照：昵称 > 用户名，系统消息固定「系统」 */
+    private String senderName(String userId, String role) {
+        if ("SYSTEM".equalsIgnoreCase(role)) {
+            return "系统";
+        }
+        SysUser user = sysUserMapper.selectById(userId);
+        if (user == null) {
+            return StringUtils.hasText(role) ? role : "";
+        }
+        return StringUtils.hasText(user.getNickname()) ? user.getNickname() : user.getUsername();
     }
 
     /** 用户展示名：优先昵称，取不到兜底「客服」 */

@@ -245,11 +245,12 @@ function isMine(msg: ChatMessage) {
 }
 
 function nameOf(msg: ChatMessage) {
+  // 后端发送时落的名字快照优先，拿不到再退回按角色显示
+  if (msg.fromUserName) {
+    return msg.fromUserName
+  }
   if (msg.fromRole === 'SYSTEM') {
     return '系统'
-  }
-  if (msg.fromRole === 'ADMIN') {
-    return '客服'
   }
   return ROLE_TEXT[msg.fromRole] || msg.fromRole
 }

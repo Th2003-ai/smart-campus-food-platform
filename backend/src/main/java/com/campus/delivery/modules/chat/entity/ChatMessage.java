@@ -31,6 +31,9 @@ public class ChatMessage implements Serializable {
     /** 发送人角色：STUDENT / MERCHANT / RIDER / ADMIN */
     private String fromRole;
 
+    /** 发送人显示名快照（发送时取昵称，用户改名不影响历史消息） */
+    private String fromUserName;
+
     /** 消息类型：1 文本 / 2 图片（图片时 content 存文件ID） */
     private Integer msgType;
 

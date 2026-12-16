@@ -7,6 +7,8 @@ export interface ChatMessage {
   orderId: string
   fromUserId: string
   fromRole: string
+  /** 发送人显示名快照（昵称） */
+  fromUserName?: string
   /** 1 文本 / 2 图片（图片时 content 是文件ID） */
   msgType?: number
   content: string
