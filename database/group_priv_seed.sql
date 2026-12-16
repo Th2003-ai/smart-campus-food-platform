@@ -40,7 +40,7 @@ INSERT IGNORE INTO sys_group_user (group_id, user_id) SELECT 'GMERCHANT', id FRO
 INSERT IGNORE INTO sys_group_user (group_id, user_id) SELECT 'GRIDER', id FROM sys_user WHERE role = 'RIDER';
 INSERT IGNORE INTO sys_group_user (group_id, user_id) SELECT 'GADMIN', id FROM sys_user WHERE role = 'ADMIN';
 
--- 权限行：230 条（127 个接口）
+-- 权限行：344 条（181 个接口）
 INSERT IGNORE INTO sys_group_priv (group_id, module, method) VALUES
   ('GADMIN', 'adminaudit', 'listMerchants'),
   ('GADMIN', 'adminaudit', 'listRiders'),
@@ -58,17 +58,28 @@ INSERT IGNORE INTO sys_group_priv (group_id, module, method) VALUES
   ('GADMIN', 'admindashboard', 'categoryShare'),
   ('GADMIN', 'admindashboard', 'hourDistribution'),
   ('GADMIN', 'admindashboard', 'tagCloud'),
+  ('GADMIN', 'admingroup', 'matrix'),
+  ('GADMIN', 'admingroup', 'endpoints'),
+  ('GADMIN', 'admingroup', 'savePrivs'),
+  ('GADMIN', 'admingroup', 'create'),
+  ('GADMIN', 'admingroup', 'delete'),
+  ('GADMIN', 'admingroup', 'users'),
+  ('GADMIN', 'admingroup', 'setUserGroups'),
   ('GADMIN', 'adminknowledge', 'list'),
   ('GADMIN', 'adminknowledge', 'save'),
   ('GADMIN', 'adminknowledge', 'remove'),
+  ('GADMIN', 'adminmonitor', 'overview'),
   ('GADMIN', 'adminorderops', 'sweepTimeout'),
   ('GADMIN', 'adminpermission', 'matrix'),
   ('GADMIN', 'adminpermission', 'saveRole'),
   ('GADMIN', 'adminpermission', 'users'),
   ('GADMIN', 'adminpermission', 'createUser'),
   ('GADMIN', 'adminpermission', 'updateUserRole'),
+  ('GADMIN', 'adminpermission', 'updateUserRoles'),
   ('GADMIN', 'adminpermission', 'updateUserStatus'),
   ('GADMIN', 'adminpermission', 'resetPassword'),
+  ('GADMIN', 'adminpermission', 'userPerms'),
+  ('GADMIN', 'adminpermission', 'saveUserPerms'),
   ('GADMIN', 'adminpermission', 'deleteUser'),
   ('GADMIN', 'adminrole', 'list'),
   ('GADMIN', 'adminrole', 'create'),
@@ -82,6 +93,13 @@ INSERT IGNORE INTO sys_group_priv (group_id, module, method) VALUES
   ('GADMIN', 'adminticket', 'handle'),
   ('GADMIN', 'menu', 'tree'),
   ('GADMIN', 'menu', 'list'),
+  ('GADMIN', 'adminai', 'config'),
+  ('GADMIN', 'adminai', 'saveConfig'),
+  ('GADMIN', 'adminai', 'health'),
+  ('GADMIN', 'adminai', 'test'),
+  ('GADMIN', 'adminai', 'calls'),
+  ('GADMIN', 'adminai', 'prompts'),
+  ('GADMIN', 'adminai', 'reloadPrompts'),
   ('GSTUDENT', 'ai', 'aiOrder'),
   ('GSTUDENT', 'ai', 'semanticSearch'),
   ('GMERCHANT', 'ai', 'semanticSearch'),
@@ -93,22 +111,38 @@ INSERT IGNORE INTO sys_group_priv (group_id, module, method) VALUES
   ('GMERCHANT', 'ai', 'chat'),
   ('GRIDER', 'ai', 'chat'),
   ('GADMIN', 'ai', 'chat'),
+  ('GSTUDENT', 'ai', 'aiOrderStream'),
+  ('GSTUDENT', 'ai', 'chatStream'),
+  ('GMERCHANT', 'ai', 'chatStream'),
+  ('GRIDER', 'ai', 'chatStream'),
+  ('GADMIN', 'ai', 'chatStream'),
   ('GSTUDENT', 'ai', 'clearChat'),
   ('GMERCHANT', 'ai', 'clearChat'),
   ('GRIDER', 'ai', 'clearChat'),
   ('GADMIN', 'ai', 'clearChat'),
-  ('GSTUDENT', 'ai', 'aiOrderStream'),
-  ('GSTUDENT', 'chat', 'unread'),
-  ('GMERCHANT', 'chat', 'unread'),
-  ('GRIDER', 'chat', 'unread'),
-  ('GADMIN', 'chat', 'unread'),
-  ('GSTUDENT', 'behavior', 'record'),
-  ('GSTUDENT', 'behavior', 'hot'),
-  ('GSTUDENT', 'behavior', 'flinkHot'),
-  ('GSTUDENT', 'behavior', 'mine'),
+  ('GSTUDENT', 'dishvision', 'recognize'),
+  ('GMERCHANT', 'dishvision', 'recognize'),
+  ('GRIDER', 'dishvision', 'recognize'),
+  ('GADMIN', 'dishvision', 'recognize'),
   ('GMERCHANT', 'merchantai', 'analyzeReview'),
   ('GMERCHANT', 'merchantai', 'reviewReport'),
   ('GMERCHANT', 'merchantai', 'businessReport'),
+  ('GSTUDENT', 'behavior', 'record'),
+  ('GMERCHANT', 'behavior', 'record'),
+  ('GRIDER', 'behavior', 'record'),
+  ('GADMIN', 'behavior', 'record'),
+  ('GSTUDENT', 'behavior', 'hot'),
+  ('GMERCHANT', 'behavior', 'hot'),
+  ('GRIDER', 'behavior', 'hot'),
+  ('GADMIN', 'behavior', 'hot'),
+  ('GSTUDENT', 'behavior', 'flinkHot'),
+  ('GMERCHANT', 'behavior', 'flinkHot'),
+  ('GRIDER', 'behavior', 'flinkHot'),
+  ('GADMIN', 'behavior', 'flinkHot'),
+  ('GSTUDENT', 'behavior', 'mine'),
+  ('GMERCHANT', 'behavior', 'mine'),
+  ('GRIDER', 'behavior', 'mine'),
+  ('GADMIN', 'behavior', 'mine'),
   ('GADMIN', 'cacheops', 'switchNullCache'),
   ('GADMIN', 'cacheops', 'hotKeys'),
   ('GADMIN', 'cacheops', 'resetHotKeys'),
@@ -133,14 +167,66 @@ INSERT IGNORE INTO sys_group_priv (group_id, module, method) VALUES
   ('GMERCHANT', 'chat', 'history'),
   ('GRIDER', 'chat', 'history'),
   ('GADMIN', 'chat', 'history'),
+  ('GSTUDENT', 'chat', 'supportRoom'),
+  ('GMERCHANT', 'chat', 'supportRoom'),
+  ('GRIDER', 'chat', 'supportRoom'),
+  ('GADMIN', 'chat', 'supportRoom'),
+  ('GADMIN', 'chat', 'supportRooms'),
+  ('GSTUDENT', 'chat', 'unread'),
+  ('GMERCHANT', 'chat', 'unread'),
+  ('GRIDER', 'chat', 'unread'),
+  ('GADMIN', 'chat', 'unread'),
+  ('GSTUDENT', 'chat', 'read'),
+  ('GMERCHANT', 'chat', 'read'),
+  ('GRIDER', 'chat', 'read'),
+  ('GADMIN', 'chat', 'read'),
+  ('GSTUDENT', 'chat', 'recall'),
+  ('GMERCHANT', 'chat', 'recall'),
+  ('GRIDER', 'chat', 'recall'),
+  ('GADMIN', 'chat', 'recall'),
+  ('GADMIN', 'chat', 'transfer'),
+  ('GSTUDENT', 'chat', 'rate'),
+  ('GMERCHANT', 'chat', 'rate'),
+  ('GRIDER', 'chat', 'rate'),
+  ('GADMIN', 'chat', 'rate'),
   ('GSTUDENT', 'chat', 'send'),
   ('GMERCHANT', 'chat', 'send'),
   ('GRIDER', 'chat', 'send'),
   ('GADMIN', 'chat', 'send'),
-  ('GSTUDENT', 'chat', 'requestService'),
-  ('GMERCHANT', 'chat', 'requestService'),
-  ('GRIDER', 'chat', 'requestService'),
-  ('GADMIN', 'chat', 'requestService'),
+  ('GADMIN', 'chat', 'orderRooms'),
+  ('GSTUDENT', 'chat', 'requestSupport'),
+  ('GMERCHANT', 'chat', 'requestSupport'),
+  ('GRIDER', 'chat', 'requestSupport'),
+  ('GADMIN', 'chat', 'requestSupport'),
+  ('GADMIN', 'chat', 'intervene'),
+  ('GSTUDENT', 'chat', 'myGroups'),
+  ('GMERCHANT', 'chat', 'myGroups'),
+  ('GRIDER', 'chat', 'myGroups'),
+  ('GADMIN', 'chat', 'myGroups'),
+  ('GSTUDENT', 'chat', 'groupCandidates'),
+  ('GMERCHANT', 'chat', 'groupCandidates'),
+  ('GRIDER', 'chat', 'groupCandidates'),
+  ('GADMIN', 'chat', 'groupCandidates'),
+  ('GSTUDENT', 'chat', 'createGroup'),
+  ('GMERCHANT', 'chat', 'createGroup'),
+  ('GRIDER', 'chat', 'createGroup'),
+  ('GADMIN', 'chat', 'createGroup'),
+  ('GSTUDENT', 'chat', 'groupDetail'),
+  ('GMERCHANT', 'chat', 'groupDetail'),
+  ('GRIDER', 'chat', 'groupDetail'),
+  ('GADMIN', 'chat', 'groupDetail'),
+  ('GSTUDENT', 'chat', 'addGroupMembers'),
+  ('GMERCHANT', 'chat', 'addGroupMembers'),
+  ('GRIDER', 'chat', 'addGroupMembers'),
+  ('GADMIN', 'chat', 'addGroupMembers'),
+  ('GSTUDENT', 'chat', 'leaveGroup'),
+  ('GMERCHANT', 'chat', 'leaveGroup'),
+  ('GRIDER', 'chat', 'leaveGroup'),
+  ('GADMIN', 'chat', 'leaveGroup'),
+  ('GSTUDENT', 'deliverytrack', 'track'),
+  ('GMERCHANT', 'deliverytrack', 'track'),
+  ('GRIDER', 'deliverytrack', 'track'),
+  ('GADMIN', 'deliverytrack', 'track'),
   ('GRIDER', 'rider', 'hall'),
   ('GRIDER', 'rider', 'grab'),
   ('GRIDER', 'rider', 'pickup'),
@@ -150,10 +236,15 @@ INSERT IGNORE INTO sys_group_priv (group_id, module, method) VALUES
   ('GRIDER', 'rider', 'updateWorkStatus'),
   ('GRIDER', 'rider', 'profile'),
   ('GRIDER', 'rider', 'heartbeat'),
+  ('GRIDER', 'rider', 'location'),
   ('GSTUDENT', 'dish', 'detail'),
   ('GMERCHANT', 'dish', 'detail'),
   ('GRIDER', 'dish', 'detail'),
   ('GADMIN', 'dish', 'detail'),
+  ('GSTUDENT', 'dish', 'searchAfter'),
+  ('GMERCHANT', 'dish', 'searchAfter'),
+  ('GRIDER', 'dish', 'searchAfter'),
+  ('GADMIN', 'dish', 'searchAfter'),
   ('GSTUDENT', 'dish', 'search'),
   ('GMERCHANT', 'dish', 'search'),
   ('GRIDER', 'dish', 'search'),
@@ -202,6 +293,10 @@ INSERT IGNORE INTO sys_group_priv (group_id, module, method) VALUES
   ('GMERCHANT', 'file', 'delete'),
   ('GRIDER', 'file', 'delete'),
   ('GADMIN', 'file', 'delete'),
+  ('GADMIN', 'adminlog', 'page'),
+  ('GADMIN', 'adminlog', 'modules'),
+  ('GADMIN', 'adminlog', 'detail'),
+  ('GADMIN', 'adminlog', 'clean'),
   ('GMERCHANT', 'merchantorder', 'list'),
   ('GMERCHANT', 'merchantorder', 'stats'),
   ('GMERCHANT', 'merchantorder', 'trend'),
@@ -241,6 +336,8 @@ INSERT IGNORE INTO sys_group_priv (group_id, module, method) VALUES
   ('GMERCHANT', 'review', 'list'),
   ('GRIDER', 'review', 'list'),
   ('GADMIN', 'review', 'list'),
+  ('GADMIN', 'admines', 'status'),
+  ('GADMIN', 'admines', 'sync'),
   ('GMERCHANT', 'merchantshop', 'myShop'),
   ('GMERCHANT', 'merchantshop', 'update'),
   ('GMERCHANT', 'merchantshop', 'updateStatus'),
@@ -256,10 +353,18 @@ INSERT IGNORE INTO sys_group_priv (group_id, module, method) VALUES
   ('GMERCHANT', 'shop', 'dishes'),
   ('GRIDER', 'shop', 'dishes'),
   ('GADMIN', 'shop', 'dishes'),
+  ('GADMIN', 'admintask', 'list'),
+  ('GADMIN', 'admintask', 'logs'),
+  ('GADMIN', 'admintask', 'run'),
+  ('GADMIN', 'admintask', 'toggle'),
   ('GSTUDENT', 'auth', 'roles'),
   ('GMERCHANT', 'auth', 'roles'),
   ('GRIDER', 'auth', 'roles'),
   ('GADMIN', 'auth', 'roles'),
+  ('GSTUDENT', 'auth', 'switchRole'),
+  ('GMERCHANT', 'auth', 'switchRole'),
+  ('GRIDER', 'auth', 'switchRole'),
+  ('GADMIN', 'auth', 'switchRole'),
   ('GSTUDENT', 'auth', 'login'),
   ('GMERCHANT', 'auth', 'login'),
   ('GRIDER', 'auth', 'login'),
@@ -281,143 +386,3 @@ INSERT IGNORE INTO sys_group_priv (group_id, module, method) VALUES
   ('GSTUDENT', 'user', 'addressList'),
   ('GSTUDENT', 'user', 'saveAddress'),
   ('GSTUDENT', 'user', 'deleteAddress');
-
--- 菜品图像识别：上传单菜品图片识别（拍照识菜），四个内置组都可用
-INSERT IGNORE INTO sys_group_priv (group_id, module, method) VALUES
-  ('GSTUDENT', 'dishvision', 'recognize'),
-  ('GMERCHANT', 'dishvision', 'recognize'),
-  ('GRIDER', 'dishvision', 'recognize'),
-  ('GADMIN', 'dishvision', 'recognize');
-
--- 配送轨迹（DeliveryTrackController.track）
-DELETE FROM sys_group_priv WHERE module='deliverytrack' AND method='track';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GSTUDENT','deliverytrack','track'),
-  ('GMERCHANT','deliverytrack','track'),
-  ('GRIDER','deliverytrack','track'),
-  ('GADMIN','deliverytrack','track');
-
--- 权限审计补漏（2026-12-16）：补齐未授权接口，清理旧接口权限
-USE campus_ai_delivery;
-
-DELETE FROM sys_group_priv WHERE module='chat' AND method='requestService';
-DELETE FROM sys_group_priv WHERE module='ai' AND method='chatStream';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GSTUDENT','ai','chatStream'),
-  ('GMERCHANT','ai','chatStream'),
-  ('GRIDER','ai','chatStream'),
-  ('GADMIN','ai','chatStream');
-DELETE FROM sys_group_priv WHERE module='auth' AND method='switchRole';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GSTUDENT','auth','switchRole'),
-  ('GMERCHANT','auth','switchRole'),
-  ('GRIDER','auth','switchRole'),
-  ('GADMIN','auth','switchRole');
-DELETE FROM sys_group_priv WHERE module='chat' AND method='rate';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GSTUDENT','chat','rate'),
-  ('GMERCHANT','chat','rate'),
-  ('GRIDER','chat','rate'),
-  ('GADMIN','chat','rate');
-DELETE FROM sys_group_priv WHERE module='chat' AND method='recall';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GSTUDENT','chat','recall'),
-  ('GMERCHANT','chat','recall'),
-  ('GRIDER','chat','recall'),
-  ('GADMIN','chat','recall');
-DELETE FROM sys_group_priv WHERE module='chat' AND method='requestSupport';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GSTUDENT','chat','requestSupport'),
-  ('GMERCHANT','chat','requestSupport'),
-  ('GRIDER','chat','requestSupport'),
-  ('GADMIN','chat','requestSupport');
-DELETE FROM sys_group_priv WHERE module='chat' AND method='intervene';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','chat','intervene');
-DELETE FROM sys_group_priv WHERE module='chat' AND method='orderRooms';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','chat','orderRooms');
-DELETE FROM sys_group_priv WHERE module='chat' AND method='supportRooms';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','chat','supportRooms');
-DELETE FROM sys_group_priv WHERE module='chat' AND method='transfer';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','chat','transfer');
-DELETE FROM sys_group_priv WHERE module='dish' AND method='searchAfter';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GSTUDENT','dish','searchAfter'),
-  ('GMERCHANT','dish','searchAfter'),
-  ('GRIDER','dish','searchAfter'),
-  ('GADMIN','dish','searchAfter');
-DELETE FROM sys_group_priv WHERE module='rider' AND method='location';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GRIDER','rider','location');
-DELETE FROM sys_group_priv WHERE module='admines' AND method='status';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','admines','status');
-DELETE FROM sys_group_priv WHERE module='admines' AND method='sync';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','admines','sync');
-DELETE FROM sys_group_priv WHERE module='admingroup' AND method='create';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','admingroup','create');
-DELETE FROM sys_group_priv WHERE module='admingroup' AND method='delete';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','admingroup','delete');
-DELETE FROM sys_group_priv WHERE module='admingroup' AND method='endpoints';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','admingroup','endpoints');
-DELETE FROM sys_group_priv WHERE module='admingroup' AND method='matrix';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','admingroup','matrix');
-DELETE FROM sys_group_priv WHERE module='admingroup' AND method='savePrivs';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','admingroup','savePrivs');
-DELETE FROM sys_group_priv WHERE module='admingroup' AND method='setUserGroups';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','admingroup','setUserGroups');
-DELETE FROM sys_group_priv WHERE module='admingroup' AND method='users';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','admingroup','users');
-DELETE FROM sys_group_priv WHERE module='adminlog' AND method='clean';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','adminlog','clean');
-DELETE FROM sys_group_priv WHERE module='adminlog' AND method='detail';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','adminlog','detail');
-DELETE FROM sys_group_priv WHERE module='adminlog' AND method='modules';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','adminlog','modules');
-DELETE FROM sys_group_priv WHERE module='adminlog' AND method='page';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','adminlog','page');
-DELETE FROM sys_group_priv WHERE module='adminmonitor' AND method='overview';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','adminmonitor','overview');
-DELETE FROM sys_group_priv WHERE module='adminpermission' AND method='saveUserPerms';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','adminpermission','saveUserPerms');
-DELETE FROM sys_group_priv WHERE module='adminpermission' AND method='updateUserRoles';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','adminpermission','updateUserRoles');
-DELETE FROM sys_group_priv WHERE module='adminpermission' AND method='userPerms';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES
-  ('GADMIN','adminpermission','userPerms');
-
--- 群聊接口权限（群聊升级脚本的同一份权限，确保只跑 seed 也不缺）
-DELETE FROM sys_group_priv WHERE module='chat' AND method='createGroup';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES ('GSTUDENT','chat','createGroup'),('GMERCHANT','chat','createGroup'),('GRIDER','chat','createGroup'),('GADMIN','chat','createGroup');
-DELETE FROM sys_group_priv WHERE module='chat' AND method='myGroups';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES ('GSTUDENT','chat','myGroups'),('GMERCHANT','chat','myGroups'),('GRIDER','chat','myGroups'),('GADMIN','chat','myGroups');
-DELETE FROM sys_group_priv WHERE module='chat' AND method='groupCandidates';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES ('GSTUDENT','chat','groupCandidates'),('GMERCHANT','chat','groupCandidates'),('GRIDER','chat','groupCandidates'),('GADMIN','chat','groupCandidates');
-DELETE FROM sys_group_priv WHERE module='chat' AND method='groupDetail';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES ('GSTUDENT','chat','groupDetail'),('GMERCHANT','chat','groupDetail'),('GRIDER','chat','groupDetail'),('GADMIN','chat','groupDetail');
-DELETE FROM sys_group_priv WHERE module='chat' AND method='addGroupMembers';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES ('GSTUDENT','chat','addGroupMembers'),('GMERCHANT','chat','addGroupMembers'),('GRIDER','chat','addGroupMembers'),('GADMIN','chat','addGroupMembers');
-DELETE FROM sys_group_priv WHERE module='chat' AND method='leaveGroup';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES ('GSTUDENT','chat','leaveGroup'),('GMERCHANT','chat','leaveGroup'),('GRIDER','chat','leaveGroup'),('GADMIN','chat','leaveGroup');
-DELETE FROM sys_group_priv WHERE module='chat' AND method='supportRoom';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES ('GSTUDENT','chat','supportRoom'),('GMERCHANT','chat','supportRoom'),('GRIDER','chat','supportRoom'),('GADMIN','chat','supportRoom');
-DELETE FROM sys_group_priv WHERE module='chat' AND method='read';
-INSERT INTO sys_group_priv (group_id, module, method) VALUES ('GSTUDENT','chat','read'),('GMERCHANT','chat','read'),('GRIDER','chat','read'),('GADMIN','chat','read');
