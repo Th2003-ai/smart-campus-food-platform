@@ -64,6 +64,17 @@ public class AuthInterceptor implements HandlerInterceptor {
      */
     private static final Set<String> PUBLIC_GET_PATHS = Set.of("/reviews");
 
+    /**
+     * 「登录即可、不查用户组权限」的路径。
+     *
+     * <p>动态菜单接口 {@code /auth/menus} 是每端登录后就要调的入口，
+     * 它返回的就是当前角色能看哪些菜单。如果它也走 default-deny 的组权限
+     * （{@code auth.menus}），任何没被显式勾选的角色一登录就先吃 403，
+     * 前端只能弹「没有权限」并退回本地菜单——鸡生蛋问题。
+     * 语义上「看自己的菜单 / 退出登录」也不需要单独授权，只要求已登录。
+     */
+    private static final Set<String> LOGIN_ONLY_PATHS = Set.of("/auth/menus", "/auth/logout");
+
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         // 【第1关】跨域预检放行：浏览器正式发请求前会先发一个 OPTIONS 试探，不带业务数据，直接放行
@@ -107,6 +118,13 @@ public class AuthInterceptor implements HandlerInterceptor {
         } else if (loginUser == null) {
             // 接口没标端注解：只要求登录，没登录就 401
             throw new BusinessException(ResultCode.UNAUTHORIZED);
+        }
+
+        // 【第5.5关】登录即可的接口（取自己的菜单、退出登录）：不再按用户组 default-deny 校验，
+        // 否则新角色/新组没勾 auth.menus 时，一登录就 403、菜单永远出不来
+        if (loginUser != null && LOGIN_ONLY_PATHS.contains(
+                request.getRequestURI().replaceFirst(request.getContextPath(), ""))) {
+            return true;
         }
 
         // 【第6关】用户组权限（禅道模式）：模块.方法，默认拒绝、ADMIN 绕过，具体逻辑见 checkEndpointPriv
