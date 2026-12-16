@@ -124,6 +124,6 @@ KY KMS 用 ES 做文档知识库；本项目用同样的“ES 检索 + 数据同
 ## 10. 生产化注意
 
 - 生产开启 `xpack.security`，不要用 `http://` 明文
-- 中文分词建议安装 IK 插件（当前用 ES 内置 standard，对中文按字切分，召回高但精度一般）
+- ES 中文分词已使用 IK 插件：索引 `ik_max_word`、查询 `ik_smart`（见 `docs/23-ES-IK分词器配置.md`）；MySQL 全文索引仍使用 ngram 作为降级
 - 增量同步只覆盖 `update_time` 变更；物理删除需借助软删除标记或手动全量
 - 数据量上来后可用 Logstash / Canal 做 CDC，替换应用内同步
