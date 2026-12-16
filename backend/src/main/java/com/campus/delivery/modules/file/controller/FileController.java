@@ -133,9 +133,13 @@ public class FileController {
         headers.setContentType(MediaType.APPLICATION_OCTET_STREAM);
         headers.set(HttpHeaders.ACCEPT_RANGES, "bytes");
         headers.setContentLength(count);
+        // 强制浏览器按下载处理、禁止猜类型：老版本 IE/Chrome 即使声明了
+        // application/octet-stream，也可能嗅探内容把 html/svg 当页面执行
+        headers.set("X-Content-Type-Options", "nosniff");
         headers.set(HttpHeaders.CONTENT_DISPOSITION,
                 "attachment; filename*=UTF-8''"
-                        + URLEncoder.encode(record.getFileName(), StandardCharsets.UTF_8).replace("+", "%20"));
+                        + URLEncoder.encode(safeDownloadName(record.getFileName()), StandardCharsets.UTF_8)
+                                .replace("+", "%20"));
         if (status == HttpStatus.PARTIAL_CONTENT) {
             headers.set(HttpHeaders.CONTENT_RANGE, "bytes " + start + "-" + end + "/" + contentLength);
         }
@@ -167,5 +171,17 @@ public class FileController {
     public Result<Void> delete(@PathVariable String id) {
         fileService.delete(id);
         return Result.ok();
+    }
+
+    /**
+     * 下载文件名兜底：早期入库的文件名没经过净化，去掉控制字符（CR/LF 等），
+     * 防止响应头注入；同时给一个空名兜底，避免 Content-Disposition 出现 {@code filename*=UTF-8''}。
+     */
+    private static String safeDownloadName(String name) {
+        if (!StringUtils.hasText(name)) {
+            return "download";
+        }
+        String safe = name.replaceAll("[\\p{Cntrl}]", "").trim();
+        return safe.isEmpty() ? "download" : safe;
     }
 }

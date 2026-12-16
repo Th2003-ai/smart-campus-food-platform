@@ -125,6 +125,23 @@ campus:
     storage: ${FILE_STORAGE:local}
     local-path: ${UPLOAD_LOCAL_PATH:./uploads}
     url-prefix: /static
+    # -----------------------------------------------------------------
+    # 上传安全校验（对应《安全策略》第 3 条）
+    # 只靠 spring.servlet.multipart.max-file-size 只能限制「多大」，不能限制「是什么」；
+    # 下面几项配合 FileUploadGuard 做「扩展名白名单 + 魔数 + Content-Type」三重校验。
+    # -----------------------------------------------------------------
+    # 扩展名白名单（小写、不带点），不在名单里的直接拒绝；改扩展名也过不了魔数校验
+    allowed-extensions: ${FILE_ALLOWED_EXTENSIONS:jpg,jpeg,png,gif,webp,bmp,pdf,doc,docx,xls,xlsx,ppt,pptx,txt,csv,md,zip,rar,7z,mp4,webm,mp3,wav}
+    # 小文件（批量上传）单个体积上限，与 multipart 的 20MB 对齐，属业务兜底
+    small-file-max-size: ${FILE_SMALL_MAX_SIZE:20MB}
+    # 分片上传的「整文件」上限（单片大小仍受 multipart 20MB 限制）
+    max-upload-size: ${FILE_MAX_UPLOAD_SIZE:2GB}
+    # 魔数（文件头）校验：把 a.exe 改名成 a.jpg 也拦得住
+    magic-check-enabled: ${FILE_MAGIC_CHECK:true}
+    # 声明 Content-Type 与扩展名一致性校验（客户端可伪造，只作快速失败）
+    mime-check-enabled: ${FILE_MIME_CHECK:true}
+    # 文件名最大长度，超长按「保留扩展名」截断
+    max-file-name-length: ${FILE_MAX_NAME_LENGTH:120}
   # 跨域允许来源（前端开发服务器地址，多个用英文逗号分隔）
   # 注意：必须写成逗号分隔的字符串，不能用 YAML 列表（- 开头），
   #       否则 WebMvcConfig 的 @Value("${campus.cors.allowed-origins}") 无法解析。
@@ -143,6 +160,7 @@ campus:
   # 所有项都有代码内默认值；单个任务的开关在管理端「任务中心」里切换，
   # 落库为 sys_config 的 task.<任务名>.enabled（1/0），30 秒内生效。
   # -------------------------------------------------------------------
+
   task:
     # 全局总闸：false 时所有定时任务都不执行（应急止血用）
     enabled: ${CAMPUS_TASK_ENABLED:true}

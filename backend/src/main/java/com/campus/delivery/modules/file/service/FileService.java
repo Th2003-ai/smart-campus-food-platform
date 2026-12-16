@@ -12,6 +12,7 @@ import com.campus.delivery.modules.file.entity.FileChunk;
 import com.campus.delivery.modules.file.entity.FileRecord;
 import com.campus.delivery.modules.file.mapper.FileChunkMapper;
 import com.campus.delivery.modules.file.mapper.FileRecordMapper;
+import com.campus.delivery.modules.file.support.FileUploadGuard;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -52,6 +53,7 @@ import java.util.stream.Stream;
  *   <li><b>断点续传</b>：{@code init} 返回已上传的分片序号，前端只传缺失的；</li>
  *   <li><b>整体校验</b>：合并时边写边算 MD5，与前端提交的整体 MD5 比对，防止分片缺失/错位；</li>
  *   <li><b>秒传</b>：MD5 已有完成记录时直接返回下载地址，不再传输。</li>
+ *   <li><b>上传安全</b>：文件名净化 + 扩展名白名单 + 魔数校验，见 {@link FileUploadGuard}。</li>
  * </ul>
  */
 @Slf4j
@@ -74,6 +76,7 @@ public class FileService {
 
     private final FileRecordMapper fileRecordMapper;
     private final FileChunkMapper fileChunkMapper;
+    private final FileUploadGuard uploadGuard;
 
     @Value("${campus.file.local-path:./uploads}")
     private String uploadRoot;
@@ -83,6 +86,9 @@ public class FileService {
     // ==================================================================
 
     public ChunkInitResponse init(ChunkInitRequest request) {
+        // 先做安全校验：文件名净化 + 扩展名白名单 + 整文件大小上限
+        // 秒传也走校验，避免「用已有 MD5 + 恶意文件名」绕过检查
+        String fileName = uploadGuard.checkChunkedUpload(request.getFileName(), request.getFileSize());
         String md5 = request.getMd5().trim().toLowerCase();
         FileRecord existing = findByMd5(md5);
 
@@ -100,7 +106,7 @@ public class FileService {
             int chunkSize = normalizeChunkSize(request.getChunkSize());
             long total = (request.getFileSize() + chunkSize - 1) / chunkSize;
             record = new FileRecord();
-            record.setFileName(request.getFileName());
+            record.setFileName(fileName);
             record.setFileSize(request.getFileSize());
             record.setMd5(md5);
             record.setChunkSize(chunkSize);
@@ -141,6 +147,17 @@ public class FileService {
             Path part = dir.resolve(partName(chunkIndex));
             // transferTo 要求绝对路径
             file.transferTo(part.toAbsolutePath().toFile());
+
+            // 第 0 片带文件头：落盘后立刻做魔数校验，内容与扩展名不符就把该片删掉
+            // （前端会看到 4012，按「分片失败」处理，不会留下脏分片）
+            if (chunkIndex == 0) {
+                try {
+                    uploadGuard.checkChunkZero(record.getFileName(), part);
+                } catch (RuntimeException e) {
+                    Files.deleteIfExists(part);
+                    throw e;
+                }
+            }
 
             // 分片校验：损坏就删掉，让前端重传这一片
             if (StringUtils.hasText(chunkMd5)) {
@@ -209,6 +226,14 @@ public class FileService {
                         "文件完整性校验失败（期望 " + record.getMd5() + "，实际 " + actual + "），请重新上传");
             }
 
+            // 合并后再校验一次文件头（第 0 片已校验，这里对最终文件兜底）
+            try {
+                uploadGuard.checkStoredFile(target, record.getFileName());
+            } catch (RuntimeException e) {
+                Files.deleteIfExists(target);
+                throw e;
+            }
+
             record.setStatus(1);
             record.setStoragePath(target.toString());
             fileRecordMapper.updateById(record);
@@ -242,6 +267,7 @@ public class FileService {
                 }
                 FileRecord saved = saveSmallFile(file);
                 item.setSuccess(true);
+                item.setFileName(saved.getFileName());
                 item.setFileId(saved.getId());
                 item.setDownloadUrl(downloadUrl(saved.getId()));
                 item.setMessage(Integer.valueOf(1).equals(saved.getStatus()) ? "上传成功" : "上传成功");
@@ -257,16 +283,19 @@ public class FileService {
 
     /** 小文件直存：一次写盘 + 一条记录（chunkTotal=1） */
     private FileRecord saveSmallFile(MultipartFile file) throws IOException {
+        // 安全校验（扩展名白名单 + 体积 + Content-Type + 魔数）必须先于任何落盘/MD5 计算，
+        // 否则恶意文件已经进了存储目录，事后再删容易残留。校验通过拿回净化后的文件名。
+        String fileName = uploadGuard.checkSmallFile(file);
         String md5 = DigestUtils.md5DigestAsHex(file.getInputStream());
         FileRecord existing = findByMd5(md5);
         if (existing != null && Integer.valueOf(1).equals(existing.getStatus())) {
-            log.info("小文件秒传: name={}, md5={}", file.getOriginalFilename(), md5);
+            log.info("小文件秒传: name={}, md5={}", fileName, md5);
             return existing;
         }
         FileRecord record = existing;
         if (record == null) {
             record = new FileRecord();
-            record.setFileName(file.getOriginalFilename());
+            record.setFileName(fileName);
             record.setFileSize(file.getSize());
             record.setMd5(md5);
             record.setChunkSize((int) Math.max(file.getSize(), 1));
