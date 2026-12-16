@@ -16,6 +16,11 @@ D:\SE\elasticsearch-8.11.1\plugins\analysis-ik\
 
 目录内应直接能看到 `plugin-descriptor.properties`、`elasticsearch-analysis-ik-8.11.1.jar`、`config/`。
 
+> 机器上 ES 版本不同就换对应版本号，插件跨小版本装不上。本机另有一份 **ES 8.14.3**：插件包为
+> `https://get.infini.cloud/elasticsearch/analysis-ik/8.14.3`（GitHub release 里 8.14.x 没有资产），
+> 解压到 `D:\SE\tools\elasticsearch-8.14.3\plugins\ik`，`_cat/plugins` 显示 `analysis-ik 8.14.3` 即成功。
+> 容器化时由 `deploy/docker/elasticsearch/Dockerfile` 在镜像构建阶段装好（插件包随仓库携带，不依赖外网）。
+
 ## 2. 安装步骤（Windows）
 
 ```powershell
