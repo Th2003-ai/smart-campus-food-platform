@@ -111,7 +111,8 @@ public class DietAnalysisService {
             variables.put("dishNames", String.join("、", dishNames.stream().distinct().limit(30).toList()));
 
             String[] prompts = promptTemplates.systemAndUser("diet-analysis", variables);
-            JsonNode json = llmClient.chatForJson(prompts[0], prompts[1]);
+            JsonNode json = llmClient.chatForJson("diet-analysis", prompts[0], prompts[1],
+                    List.of("summary", "suggestions"));
             if (json != null) {
                 List<String> suggestions = new ArrayList<>();
                 json.path("suggestions").forEach(node -> suggestions.add(node.asText()));

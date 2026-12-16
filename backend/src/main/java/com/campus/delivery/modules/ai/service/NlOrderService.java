@@ -1,6 +1,7 @@
 package com.campus.delivery.modules.ai.service;
 
 import com.campus.delivery.common.exception.BusinessException;
+import com.campus.delivery.modules.ai.client.AiStreamAbortedException;
 import com.campus.delivery.modules.ai.client.LlmClient;
 import com.campus.delivery.modules.ai.dto.AiChatRequest;
 import com.campus.delivery.modules.ai.dto.AiOrderResponse;
@@ -23,6 +24,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * AI 自然语言点餐。主责：成员1。
@@ -74,7 +76,8 @@ public class NlOrderService {
                 variables.put("message", request.getMessage());
 
                 String[] prompts = promptTemplates.systemAndUser("nl-order", variables);
-                JsonNode json = llmClient.chatForJson(prompts[0], prompts[1]);
+                JsonNode json = llmClient.chatForJson("nl-order", prompts[0], prompts[1],
+                        List.of("reply", "dishIds"));
 
                 if (json != null) {
                     response.setReply(json.path("reply").asText(""));
@@ -140,11 +143,20 @@ public class NlOrderService {
         variables.put("message", request.getMessage());
         String[] prompts = promptTemplates.systemAndUser("nl-order", variables);
 
+        // 客户端断开检测：SSE 关闭后继续生成纯属浪费 Token
+        AtomicBoolean clientGone = new AtomicBoolean(false);
+        emitter.onCompletion(() -> clientGone.set(true));
+        emitter.onError(e -> clientGone.set(true));
+        emitter.onTimeout(() -> clientGone.set(true));
+
         StringBuilder raw = new StringBuilder();
         int[] sentLength = {0};
         int[] jsonStart = {-1};
         try {
-            llmClient.chatStream(prompts[0], prompts[1], delta -> {
+            llmClient.chatStream("nl-order", prompts[0], prompts[1], delta -> {
+                if (clientGone.get()) {
+                    throw new AiStreamAbortedException("客户端已断开");
+                }
                 raw.append(delta);
                 if (jsonStart[0] >= 0) {
                     return; // JSON 段不推给前端
@@ -153,7 +165,11 @@ public class NlOrderService {
                 if (markerIndex >= 0) {
                     jsonStart[0] = markerIndex + JSON_MARKER.length();
                     if (markerIndex > sentLength[0]) {
-                        SseSupport.delta(emitter, raw.substring(sentLength[0], markerIndex));
+                        // 发送失败 = 客户端已断开，直接中止上游生成
+                        if (!SseSupport.delta(emitter, raw.substring(sentLength[0], markerIndex))) {
+                            clientGone.set(true);
+                            throw new AiStreamAbortedException("客户端已断开");
+                        }
                         sentLength[0] = markerIndex;
                     }
                     return;
@@ -161,10 +177,16 @@ public class NlOrderService {
                 // 分隔符可能被拆在两次增量之间，先留出分隔符长度
                 int safeEnd = Math.max(0, raw.length() - JSON_MARKER.length());
                 if (safeEnd > sentLength[0]) {
-                    SseSupport.delta(emitter, raw.substring(sentLength[0], safeEnd));
+                    if (!SseSupport.delta(emitter, raw.substring(sentLength[0], safeEnd))) {
+                        clientGone.set(true);
+                        throw new AiStreamAbortedException("客户端已断开");
+                    }
                     sentLength[0] = safeEnd;
                 }
             });
+        } catch (AiStreamAbortedException e) {
+            log.info("流式点餐中止（客户端断开）: userId={}", userId);
+            return;
         } catch (BusinessException e) {
             log.warn("流式点餐失败，降级为关键词检索: {}", e.getMessage());
             AiOrderResponse direct = parseAndMatch(userId, request);

@@ -1,13 +1,18 @@
 package com.campus.delivery.modules.admin.service;
 
+import com.campus.delivery.common.constant.RedisKeys;
 import com.campus.delivery.modules.order.service.OrderService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
 
 /**
  * 管理端数据看板。主责：成员3（需求文档 5.4.4）。
@@ -18,21 +23,61 @@ import java.util.Map;
  *
  * <p>性能约定：看板接口全部走缓存或聚合 SQL，避免逐条查询（需求文档 6.1：图表加载 ≤ 3s）。
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class DashboardService {
 
     private final JdbcTemplate jdbcTemplate;
     private final OrderService orderService;
+    private final RedisTemplate<String, Object> redisTemplate;
 
     /**
-     * 核心指标
+     * 看板总览缓存秒数。
+     *
+     * <p>为什么要缓存：{@code overview()} 里有 8 个 {@code COUNT(*)} 与一个全表
+     * {@code SUM(total_amount)}，订单量上来后每次打开管理端首页都要跑一遍。
+     * 看板数据晚 1 分钟完全可接受，所以加 60 秒缓存，并由
+     * {@code DashboardWarmupTask} 定时刷新保持热数据。
+     */
+    @Value("${campus.dashboard.cache-seconds:60}")
+    private long cacheSeconds;
+
+    /**
+     * 核心指标（带缓存）。
      *
      * <p>注意：{@code orders} 表没有 {@code deleted} 字段（软删除只用于
      * sys_user / user_address / shop / dish），订单的取消语义由 order_status = 5 表达，
      * 因此针对 orders 的统计一律不加 deleted 条件。
      */
+    @SuppressWarnings("unchecked")
     public Map<String, Object> overview() {
+        try {
+            Object cached = redisTemplate.opsForValue().get(RedisKeys.DASHBOARD_OVERVIEW);
+            if (cached instanceof Map<?, ?> map && !map.isEmpty()) {
+                return (Map<String, Object>) map;
+            }
+        } catch (Exception e) {
+            // 缓存不可用就实时算，看板不能因此打不开
+            log.debug("读取看板缓存失败，改为实时统计: {}", e.getMessage());
+        }
+        return refreshOverview();
+    }
+
+    /** 强制重算并回填缓存（定时预热任务与缓存失效时调用） */
+    public Map<String, Object> refreshOverview() {
+        Map<String, Object> result = computeOverview();
+        try {
+            redisTemplate.opsForValue().set(RedisKeys.DASHBOARD_OVERVIEW, result,
+                    Math.max(cacheSeconds, 5), TimeUnit.SECONDS);
+        } catch (Exception e) {
+            log.debug("写入看板缓存失败，忽略: {}", e.getMessage());
+        }
+        return result;
+    }
+
+    /** 实时聚合（不走缓存） */
+    private Map<String, Object> computeOverview() {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("orderCount", queryLong("SELECT COUNT(*) FROM orders"));
         result.put("salesAmount", queryDecimal("SELECT IFNULL(SUM(total_amount), 0) FROM orders WHERE order_status = 4"));

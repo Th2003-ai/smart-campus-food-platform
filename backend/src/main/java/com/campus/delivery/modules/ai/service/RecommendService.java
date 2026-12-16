@@ -60,8 +60,9 @@ public class RecommendService {
     /** 个性化推荐 */
     @SuppressWarnings("unchecked")
     public Map<String, Object> recommend(String userId, String scene, Integer limit) {
-        int size = limit == null ? RESULT_LIMIT : limit;
-        String cacheKey = RedisKeys.AI_RECOMMEND + userId + ":" + scene;
+        int size = limit == null ? RESULT_LIMIT : Math.min(Math.max(limit, 1), 20);
+        // 缓存 key 带上条数：之前不带 limit，先请求 6 条再要 20 条仍然返回缓存的 6 条
+        String cacheKey = RedisKeys.AI_RECOMMEND + userId + ":" + scene + ":" + size;
         Object cached = null;
         try {
             cached = redisTemplate.opsForValue().get(cacheKey);
@@ -93,7 +94,8 @@ public class RecommendService {
                 variables.put("hotDishes", describeHot(hot));
 
                 String[] prompts = promptTemplates.systemAndUser("recommend-reason", variables);
-                JsonNode json = llmClient.chatForJson(prompts[0], prompts[1]);
+                JsonNode json = llmClient.chatForJson("recommend", prompts[0], prompts[1],
+                        List.of("dishIds"));
                 if (json != null) {
                     List<String> dishIds = new ArrayList<>();
                     for (JsonNode node : json.path("dishIds")) {

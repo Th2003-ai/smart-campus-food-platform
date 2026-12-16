@@ -70,7 +70,8 @@ public class BusinessAnalysisService {
         variables.put("reviewTags", String.valueOf(tags));
 
         String[] prompts = promptTemplates.systemAndUser("business-analysis", variables);
-        JsonNode json = llmClient.chatForJson(prompts[0], prompts[1]);
+        JsonNode json = llmClient.chatForJson("business-analysis", prompts[0], prompts[1],
+                List.of("summary", "suggestions"));
         if (json != null) {
             List<String> suggestions = new ArrayList<>();
             json.path("suggestions").forEach(node -> suggestions.add(node.asText()));

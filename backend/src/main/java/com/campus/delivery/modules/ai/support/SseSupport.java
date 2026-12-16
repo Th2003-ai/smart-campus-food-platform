@@ -18,20 +18,26 @@ public final class SseSupport {
     private SseSupport() {
     }
 
-    /** 发送一段增量文本 */
-    public static void delta(SseEmitter emitter, String text) {
+    /** 发送一段增量文本；返回 false 表示发送失败（客户端多半已断开） */
+    public static boolean delta(SseEmitter emitter, String text) {
         if (text == null || text.isEmpty()) {
-            return;
+            return true;
         }
-        send(emitter, "delta", Map.of("text", text));
+        return send(emitter, "delta", Map.of("text", text));
     }
 
-    /** 发送任意命名事件（data 会被序列化为 JSON） */
-    public static void send(SseEmitter emitter, String event, Object data) {
+    /**
+     * 发送任意命名事件（data 会被序列化为 JSON）。
+     *
+     * @return true 发送成功；false 发送失败（客户端断开 / 连接已关闭）
+     */
+    public static boolean send(SseEmitter emitter, String event, Object data) {
         try {
             emitter.send(SseEmitter.event().name(event).data(data, MediaType.APPLICATION_JSON));
+            return true;
         } catch (Exception e) {
             log.debug("SSE 发送失败（客户端可能已断开）: event={}, msg={}", event, e.getMessage());
+            return false;
         }
     }
 
