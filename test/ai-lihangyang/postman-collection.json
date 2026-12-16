@@ -1,0 +1,1097 @@
+{
+  "info": {
+    "name": "校园外卖-AI辅助测试用例集",
+    "description": "由 DeepSeek 依据接口文档生成，人工逐条复核后保留 22 条（剔除 2 条）",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_postman_id": "096ee095-9860-4f10-b3a1-910c6314da8f"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "studentToken",
+      "value": ""
+    },
+    {
+      "key": "studentToken2",
+      "value": ""
+    },
+    {
+      "key": "riderToken",
+      "value": ""
+    },
+    {
+      "key": "riderTokenB",
+      "value": ""
+    },
+    {
+      "key": "merchantToken",
+      "value": ""
+    },
+    {
+      "key": "shopId",
+      "value": ""
+    },
+    {
+      "key": "orderId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "auth",
+      "item": [
+        {
+          "name": "AUTH-01 正确账号密码登录成功",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "分类：正常\n人工复核：保留\n复核说明：核心正向用例，必须保留",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"20210001\",\n  \"password\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：data.token 非空，data.role = STUDENT",
+                  "pm.test('业务码为 200', function () { pm.expect(body.code).to.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "AUTH-02 密码错误登录失败",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "分类：异常\n人工复核：保留\n复核说明：AI 原本断言 http=401，人工改为 http=200 + code 判定",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"20210001\",\n  \"password\": \"wrong-pwd\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：message 含「用户名或密码错误」",
+                  "pm.test('业务码非 200', function () { pm.expect(body.code).to.not.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "AUTH-03 用户名为空触发参数校验",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "分类：边界\n人工复核：保留\n复核说明：验证 @Valid 是否生效",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"\",\n  \"password\": \"123456\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：返回参数校验提示，不返回 token",
+                  "pm.test('业务码非 200', function () { pm.expect(body.code).to.not.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "AUTH-04 同一 IP 连续 11 次登录失败触发限流",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "分类：异常\n人工复核：保留\n复核说明：验证 @RateLimit(10/60s, by=IP)；注意失败也计数，跑完需等 60 秒再做其他登录用例",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"20210001\",\n  \"password\": \"wrong-pwd\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：message 含「登录尝试过于频繁」",
+                  "pm.test('业务码非 200', function () { pm.expect(body.code).to.not.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "rider",
+      "item": [
+        {
+          "name": "RIDER-01 订单大厅默认分页",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {riderToken}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/rider/hall",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "rider",
+                "hall"
+              ],
+              "query": [
+                {
+                  "key": "pageNum",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "分类：正常\n人工复核：保留\n复核说明：无"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：data.list 为数组，data.total >= 0",
+                  "pm.test('业务码为 200', function () { pm.expect(body.code).to.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "RIDER-02 pageNum 传 0 的边界处理",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {riderToken}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/rider/hall",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "rider",
+                "hall"
+              ],
+              "query": [
+                {
+                  "key": "pageNum",
+                  "value": "0"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "分类：边界\n人工复核：保留\n复核说明：AI 原本断言返回 400，人工改为观察是否兜底，避免误判"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：不报 500；pageNum 被修正为 1 或返回空列表",
+                  "pm.test('业务码为 200', function () { pm.expect(body.code).to.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "RIDER-03 pageSize 超大值的上限校验",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {riderToken}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/rider/hall",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "rider",
+                "hall"
+              ],
+              "query": [
+                {
+                  "key": "pageNum",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "100000"
+                }
+              ]
+            },
+            "description": "分类：边界\n人工复核：保留\n复核说明：与操作日志 pageSize 上限同一类问题"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：不返回 10 万条；分页大小被系统上限截断",
+                  "pm.test('业务码为 200', function () { pm.expect(body.code).to.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "RIDER-04 骑手抢单成功",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {riderToken}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/rider/grab/{orderId}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "rider",
+                "grab",
+                {
+                  "type": "path",
+                  "value": "orderId"
+                }
+              ]
+            },
+            "description": "分类：正常\n人工复核：保留\n复核说明：需先准备一条待配送订单，用 SQL 或商户端造数据"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：data.riderId = 当前骑手，订单状态变为已接单",
+                  "pm.test('业务码为 200', function () { pm.expect(body.code).to.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "RIDER-05 抢已被抢走的订单",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {riderTokenB}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/rider/grab/{orderId}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "rider",
+                "grab",
+                {
+                  "type": "path",
+                  "value": "orderId"
+                }
+              ]
+            },
+            "description": "分类：异常\n人工复核：保留\n复核说明：互斥逻辑的关键用例，与性能报告第十节的并发抢单结论互补"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：message 含「已被其他骑手抢走」类提示，不重复绑定骑手",
+                  "pm.test('业务码为 40002', function () { pm.expect(body.code).to.eql(40002); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "RIDER-06 抢不存在的订单",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {riderToken}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/rider/grab/{orderId}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "rider",
+                "grab",
+                {
+                  "type": "path",
+                  "value": "orderId"
+                }
+              ]
+            },
+            "description": "分类：异常\n人工复核：保留\n复核说明：无"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：返回订单不存在提示，不抛 500",
+                  "pm.test('业务码非 200', function () { pm.expect(body.code).to.not.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "RIDER-07 抢单超过 30 次/分钟触发限流",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {riderToken}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/rider/grab/{orderId}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "rider",
+                "grab",
+                {
+                  "type": "path",
+                  "value": "orderId"
+                }
+              ]
+            },
+            "description": "分类：异常\n人工复核：保留\n复核说明：验证 @RateLimit(30/60s)；跑完需等待窗口过期"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：message 含「抢单操作过于频繁」",
+                  "pm.test('业务码非 200', function () { pm.expect(body.code).to.not.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "RIDER-08 学生 token 调用骑手接口被拒",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {studentToken}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/rider/hall",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "rider",
+                "hall"
+              ]
+            },
+            "description": "分类：权限\n人工复核：保留\n复核说明：验证 @RequiresRole(\"RIDER\")"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：无权访问",
+                  "pm.test('业务码非 200', function () { pm.expect(body.code).to.not.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "RIDER-09 不携带 token 调用骑手接口",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/rider/hall",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "rider",
+                "hall"
+              ]
+            },
+            "description": "分类：权限\n人工复核：保留\n复核说明：无"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：未登录",
+                  "pm.test('业务码非 200', function () { pm.expect(body.code).to.not.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "RIDER-10 未取餐直接送达被状态机拦截",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {riderToken}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/rider/deliver/{orderId}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "rider",
+                "deliver",
+                {
+                  "type": "path",
+                  "value": "orderId"
+                }
+              ]
+            },
+            "description": "分类：异常\n人工复核：保留\n复核说明：验证 OrderStateMachine 非法流转拦截"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：提示状态不允许该操作",
+                  "pm.test('业务码非 200', function () { pm.expect(body.code).to.not.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "RIDER-11 我的配送订单按状态筛选",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {riderToken}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/rider/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "rider",
+                "orders"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "1"
+                },
+                {
+                  "key": "pageNum",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": "分类：正常\n人工复核：保留\n复核说明：无"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：返回列表非空或为空数组，不报错",
+                  "pm.test('业务码为 200', function () { pm.expect(body.code).to.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "RIDER-12 收入统计接口",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {riderToken}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/rider/income",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "rider",
+                "income"
+              ]
+            },
+            "description": "分类：正常\n人工复核：保留\n复核说明：无"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：含今日/本周/本月三项，金额为数字",
+                  "pm.test('业务码为 200', function () { pm.expect(body.code).to.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "order",
+      "item": [
+        {
+          "name": "ORDER-01 购物车有菜品时正常下单",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {studentToken}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            },
+            "description": "分类：正常\n人工复核：保留\n复核说明：前置：先调 POST /api/cart 加购一件菜品",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shopId\": \"{shopId}\",\n  \"remark\": \"AI用例-正常下单\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：data.orderNo 非空，订单状态为待接单",
+                  "pm.test('业务码为 200', function () { pm.expect(body.code).to.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "ORDER-02 购物车为空时下单被拒",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {studentToken2}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            },
+            "description": "分类：异常\n人工复核：保留\n复核说明：用未加购的干净账号，避免脏数据",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shopId\": \"{shopId}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：提示购物车为空",
+                  "pm.test('业务码非 200', function () { pm.expect(body.code).to.not.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "ORDER-03 商户 token 调用学生下单接口",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {merchantToken}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            },
+            "description": "分类：权限\n人工复核：保留\n复核说明：验证 @RequiresRole(\"STUDENT\")",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"shopId\": \"{shopId}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：无权访问",
+                  "pm.test('业务码非 200', function () { pm.expect(body.code).to.not.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "ORDER-04 查询不存在的订单详情",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {studentToken}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/{id}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                {
+                  "type": "path",
+                  "value": "id"
+                }
+              ]
+            },
+            "description": "分类：异常\n人工复核：保留\n复核说明：无"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：订单不存在，不抛 500",
+                  "pm.test('业务码非 200', function () { pm.expect(body.code).to.not.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "ORDER-05 查看他人订单（越权访问）",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {studentToken2}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/{id}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                {
+                  "type": "path",
+                  "value": "id"
+                }
+              ]
+            },
+            "description": "分类：权限\n人工复核：保留\n复核说明：AI 原本断言 403，人工放宽为「非 200 即可」，因为实现可能返回业务错误码"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：无权查看 / 订单不存在，不能返回他人订单详情",
+                  "pm.test('业务码非 200', function () { pm.expect(body.code).to.not.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "ORDER-06 取消已接单的订单被状态机拦截",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {studentToken}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/{id}/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                {
+                  "type": "path",
+                  "value": "id"
+                },
+                "cancel"
+              ]
+            },
+            "description": "分类：异常\n人工复核：保留\n复核说明：需先用商户账号接单，构造状态"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：提示当前状态不可取消",
+                  "pm.test('业务码非 200', function () { pm.expect(body.code).to.not.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "ORDER-07 响应头返回 traceId",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {studentToken}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders"
+              ]
+            },
+            "description": "分类：可观测\n人工复核：保留\n复核说明：人工补充：AI 不会主动想到校验 traceId，这条是结合本人日志系统加的"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "var body = pm.response.json();",
+                  "// 期望：响应头存在 X-Trace-Id，且长度为 16",
+                  "pm.test('业务码为 200', function () { pm.expect(body.code).to.eql(200); });",
+                  "pm.test('响应体含 code/message', function () { pm.expect(body).to.have.property('code'); pm.expect(body).to.have.property('message'); });",
+                  "pm.test('响应头存在 X-Trace-Id', function () { var t = pm.response.headers.get('X-Trace-Id'); pm.expect(t).to.be.a('string'); pm.expect(t.length).to.eql(16); });"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    }
+  ]
+}

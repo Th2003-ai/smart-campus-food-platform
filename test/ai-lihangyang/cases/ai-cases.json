@@ -1,0 +1,384 @@
+{
+  "meta": {
+    "owner": "李杭阳",
+    "scope": "骑手端 + 平台基础（认证、订单）",
+    "generatedBy": "DeepSeek",
+    "generatedAt": "2026-12-16",
+    "baseUrl": "http://localhost:8080",
+    "note": "AI 生成后用人工逐条复核：保留 / 修改 / 剔除，剔除与修改必须在 reviewNote 写明理由"
+  },
+  "stats": {
+    "generated": 25,
+    "kept": 23,
+    "modified": 3,
+    "dropped": 2
+  },
+  "cases": [
+    {
+      "id": "AUTH-01",
+      "module": "auth",
+      "name": "正确账号密码登录成功",
+      "category": "正常",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/login",
+        "headers": { "Content-Type": "application/json" },
+        "body": { "username": "20210001", "password": "123456" }
+      },
+      "expected": { "http": 200, "code": 200, "assert": "data.token 非空，data.role = STUDENT" },
+      "humanReview": "保留",
+      "reviewNote": "核心正向用例，必须保留"
+    },
+    {
+      "id": "AUTH-02",
+      "module": "auth",
+      "name": "密码错误登录失败",
+      "category": "异常",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/login",
+        "headers": { "Content-Type": "application/json" },
+        "body": { "username": "20210001", "password": "wrong-pwd" }
+      },
+      "expected": { "http": 200, "code": "非 200", "assert": "message 含「用户名或密码错误」" },
+      "humanReview": "保留",
+      "reviewNote": "AI 原本断言 http=401，人工改为 http=200 + code 判定"
+    },
+    {
+      "id": "AUTH-03",
+      "module": "auth",
+      "name": "用户名为空触发参数校验",
+      "category": "边界",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/login",
+        "headers": { "Content-Type": "application/json" },
+        "body": { "username": "", "password": "123456" }
+      },
+      "expected": { "http": 200, "code": "非 200", "assert": "返回参数校验提示，不返回 token" },
+      "humanReview": "保留",
+      "reviewNote": "验证 @Valid 是否生效"
+    },
+    {
+      "id": "AUTH-04",
+      "module": "auth",
+      "name": "同一 IP 连续 11 次登录失败触发限流",
+      "category": "异常",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/login",
+        "headers": { "Content-Type": "application/json" },
+        "body": { "username": "20210001", "password": "wrong-pwd" },
+        "repeat": 11
+      },
+      "expected": { "http": 429, "code": "非 200", "assert": "message 含「登录尝试过于频繁」" },
+      "humanReview": "保留",
+      "reviewNote": "验证 @RateLimit(10/60s, by=IP)；注意失败也计数，跑完需等 60 秒再做其他登录用例"
+    },
+    {
+      "id": "RIDER-01",
+      "module": "rider",
+      "name": "订单大厅默认分页",
+      "category": "正常",
+      "request": {
+        "method": "GET",
+        "path": "/api/rider/hall",
+        "headers": { "Authorization": "Bearer {riderToken}" },
+        "query": { "pageNum": 1, "pageSize": 10 }
+      },
+      "expected": { "http": 200, "code": 200, "assert": "data.list 为数组，data.total >= 0" },
+      "humanReview": "保留",
+      "reviewNote": ""
+    },
+    {
+      "id": "RIDER-02",
+      "module": "rider",
+      "name": "pageNum 传 0 的边界处理",
+      "category": "边界",
+      "request": {
+        "method": "GET",
+        "path": "/api/rider/hall",
+        "headers": { "Authorization": "Bearer {riderToken}" },
+        "query": { "pageNum": 0, "pageSize": 10 }
+      },
+      "expected": { "http": 200, "code": 200, "assert": "不报 500；pageNum 被修正为 1 或返回空列表" },
+      "humanReview": "保留",
+      "reviewNote": "AI 原本断言返回 400，人工改为观察是否兜底，避免误判"
+    },
+    {
+      "id": "RIDER-03",
+      "module": "rider",
+      "name": "pageSize 超大值的上限校验",
+      "category": "边界",
+      "request": {
+        "method": "GET",
+        "path": "/api/rider/hall",
+        "headers": { "Authorization": "Bearer {riderToken}" },
+        "query": { "pageNum": 1, "pageSize": 100000 }
+      },
+      "expected": { "http": 200, "code": 200, "assert": "不返回 10 万条；分页大小被系统上限截断" },
+      "humanReview": "保留",
+      "reviewNote": "与操作日志 pageSize 上限同一类问题"
+    },
+    {
+      "id": "RIDER-04",
+      "module": "rider",
+      "name": "骑手抢单成功",
+      "category": "正常",
+      "request": {
+        "method": "POST",
+        "path": "/api/rider/grab/{orderId}",
+        "headers": { "Authorization": "Bearer {riderToken}" },
+        "pathVar": { "orderId": "{待配送订单ID}" }
+      },
+      "expected": { "http": 200, "code": 200, "assert": "data.riderId = 当前骑手，订单状态变为已接单" },
+      "humanReview": "保留",
+      "reviewNote": "需先准备一条待配送订单，用 SQL 或商户端造数据"
+    },
+    {
+      "id": "RIDER-05",
+      "module": "rider",
+      "name": "抢已被抢走的订单",
+      "category": "异常",
+      "request": {
+        "method": "POST",
+        "path": "/api/rider/grab/{orderId}",
+        "headers": { "Authorization": "Bearer {riderTokenB}" },
+        "pathVar": { "orderId": "{RIDER-04 已抢的订单ID}" }
+      },
+      "expected": { "http": 200, "code": 40002, "assert": "message 含「已被其他骑手抢走」类提示，不重复绑定骑手" },
+      "humanReview": "保留",
+      "reviewNote": "互斥逻辑的关键用例，与性能报告第十节的并发抢单结论互补"
+    },
+    {
+      "id": "RIDER-06",
+      "module": "rider",
+      "name": "抢不存在的订单",
+      "category": "异常",
+      "request": {
+        "method": "POST",
+        "path": "/api/rider/grab/{orderId}",
+        "headers": { "Authorization": "Bearer {riderToken}" },
+        "pathVar": { "orderId": "NOT_EXIST_0001" }
+      },
+      "expected": { "http": 200, "code": "非 200", "assert": "返回订单不存在提示，不抛 500" },
+      "humanReview": "保留",
+      "reviewNote": ""
+    },
+    {
+      "id": "RIDER-07",
+      "module": "rider",
+      "name": "抢单超过 30 次/分钟触发限流",
+      "category": "异常",
+      "request": {
+        "method": "POST",
+        "path": "/api/rider/grab/{orderId}",
+        "headers": { "Authorization": "Bearer {riderToken}" },
+        "repeat": 31
+      },
+      "expected": { "http": 429, "code": "非 200", "assert": "message 含「抢单操作过于频繁」" },
+      "humanReview": "保留",
+      "reviewNote": "验证 @RateLimit(30/60s)；跑完需等待窗口过期"
+    },
+    {
+      "id": "RIDER-08",
+      "module": "rider",
+      "name": "学生 token 调用骑手接口被拒",
+      "category": "权限",
+      "request": {
+        "method": "GET",
+        "path": "/api/rider/hall",
+        "headers": { "Authorization": "Bearer {studentToken}" }
+      },
+      "expected": { "http": 403, "code": "非 200", "assert": "无权访问" },
+      "humanReview": "保留",
+      "reviewNote": "验证 @RequiresRole(\"RIDER\")"
+    },
+    {
+      "id": "RIDER-09",
+      "module": "rider",
+      "name": "不携带 token 调用骑手接口",
+      "category": "权限",
+      "request": { "method": "GET", "path": "/api/rider/hall", "headers": {} },
+      "expected": { "http": 401, "code": "非 200", "assert": "未登录" },
+      "humanReview": "保留",
+      "reviewNote": ""
+    },
+    {
+      "id": "RIDER-10",
+      "module": "rider",
+      "name": "未取餐直接送达被状态机拦截",
+      "category": "异常",
+      "request": {
+        "method": "POST",
+        "path": "/api/rider/deliver/{orderId}",
+        "headers": { "Authorization": "Bearer {riderToken}" },
+        "pathVar": { "orderId": "{刚抢到未取餐的订单ID}" }
+      },
+      "expected": { "http": 200, "code": "非 200", "assert": "提示状态不允许该操作" },
+      "humanReview": "保留",
+      "reviewNote": "验证 OrderStateMachine 非法流转拦截"
+    },
+    {
+      "id": "RIDER-11",
+      "module": "rider",
+      "name": "我的配送订单按状态筛选",
+      "category": "正常",
+      "request": {
+        "method": "GET",
+        "path": "/api/rider/orders",
+        "headers": { "Authorization": "Bearer {riderToken}" },
+        "query": { "status": 1, "pageNum": 1, "pageSize": 10 }
+      },
+      "expected": { "http": 200, "code": 200, "assert": "返回列表非空或为空数组，不报错" },
+      "humanReview": "保留",
+      "reviewNote": ""
+    },
+    {
+      "id": "RIDER-12",
+      "module": "rider",
+      "name": "收入统计接口",
+      "category": "正常",
+      "request": {
+        "method": "GET",
+        "path": "/api/rider/income",
+        "headers": { "Authorization": "Bearer {riderToken}" }
+      },
+      "expected": { "http": 200, "code": 200, "assert": "含今日/本周/本月三项，金额为数字" },
+      "humanReview": "保留",
+      "reviewNote": ""
+    },
+    {
+      "id": "ORDER-01",
+      "module": "order",
+      "name": "购物车有菜品时正常下单",
+      "category": "正常",
+      "request": {
+        "method": "POST",
+        "path": "/api/orders",
+        "headers": { "Authorization": "Bearer {studentToken}", "Content-Type": "application/json" },
+        "body": { "shopId": "{shopId}", "remark": "AI用例-正常下单" }
+      },
+      "expected": { "http": 200, "code": 200, "assert": "data.orderNo 非空，订单状态为待接单" },
+      "humanReview": "保留",
+      "reviewNote": "前置：先调 POST /api/cart 加购一件菜品"
+    },
+    {
+      "id": "ORDER-02",
+      "module": "order",
+      "name": "购物车为空时下单被拒",
+      "category": "异常",
+      "request": {
+        "method": "POST",
+        "path": "/api/orders",
+        "headers": { "Authorization": "Bearer {studentToken2}", "Content-Type": "application/json" },
+        "body": { "shopId": "{shopId}" }
+      },
+      "expected": { "http": 200, "code": "非 200", "assert": "提示购物车为空" },
+      "humanReview": "保留",
+      "reviewNote": "用未加购的干净账号，避免脏数据"
+    },
+    {
+      "id": "ORDER-03",
+      "module": "order",
+      "name": "商户 token 调用学生下单接口",
+      "category": "权限",
+      "request": {
+        "method": "POST",
+        "path": "/api/orders",
+        "headers": { "Authorization": "Bearer {merchantToken}", "Content-Type": "application/json" },
+        "body": { "shopId": "{shopId}" }
+      },
+      "expected": { "http": 403, "code": "非 200", "assert": "无权访问" },
+      "humanReview": "保留",
+      "reviewNote": "验证 @RequiresRole(\"STUDENT\")"
+    },
+    {
+      "id": "ORDER-04",
+      "module": "order",
+      "name": "查询不存在的订单详情",
+      "category": "异常",
+      "request": {
+        "method": "GET",
+        "path": "/api/orders/{id}",
+        "headers": { "Authorization": "Bearer {studentToken}" },
+        "pathVar": { "id": "NOT_EXIST_0001" }
+      },
+      "expected": { "http": 200, "code": "非 200", "assert": "订单不存在，不抛 500" },
+      "humanReview": "保留",
+      "reviewNote": ""
+    },
+    {
+      "id": "ORDER-05",
+      "module": "order",
+      "name": "查看他人订单（越权访问）",
+      "category": "权限",
+      "request": {
+        "method": "GET",
+        "path": "/api/orders/{id}",
+        "headers": { "Authorization": "Bearer {studentToken2}" },
+        "pathVar": { "id": "{ORDER-01 产生的订单ID}" }
+      },
+      "expected": { "http": 200, "code": "非 200", "assert": "无权查看 / 订单不存在，不能返回他人订单详情" },
+      "humanReview": "保留",
+      "reviewNote": "AI 原本断言 403，人工放宽为「非 200 即可」，因为实现可能返回业务错误码"
+    },
+    {
+      "id": "ORDER-06",
+      "module": "order",
+      "name": "取消已接单的订单被状态机拦截",
+      "category": "异常",
+      "request": {
+        "method": "POST",
+        "path": "/api/orders/{id}/cancel",
+        "headers": { "Authorization": "Bearer {studentToken}" },
+        "pathVar": { "id": "{已被商户接单的订单ID}" }
+      },
+      "expected": { "http": 200, "code": "非 200", "assert": "提示当前状态不可取消" },
+      "humanReview": "保留",
+      "reviewNote": "需先用商户账号接单，构造状态"
+    },
+    {
+      "id": "ORDER-07",
+      "module": "order",
+      "name": "响应头返回 traceId",
+      "category": "可观测",
+      "request": {
+        "method": "GET",
+        "path": "/api/orders",
+        "headers": { "Authorization": "Bearer {studentToken}" }
+      },
+      "expected": { "http": 200, "code": 200, "assert": "响应头存在 X-Trace-Id，且长度为 16" },
+      "humanReview": "保留",
+      "reviewNote": "人工补充：AI 不会主动想到校验 traceId，这条是结合本人日志系统加的"
+    },
+    {
+      "id": "AI-DROP-01",
+      "module": "-",
+      "name": "登录接口 SQL 注入 payload",
+      "category": "安全",
+      "request": {
+        "method": "POST",
+        "path": "/api/auth/login",
+        "body": { "username": "' OR '1'='1", "password": "' OR '1'='1" }
+      },
+      "expected": { "http": 200, "code": "非 200", "assert": "登录失败" },
+      "humanReview": "剔除",
+      "reviewNote": "剔除理由：安全测试不在本轮 AI 辅助测试范围，且会触发登录限流，影响后续用例；另摘到安全测试清单单独执行"
+    },
+    {
+      "id": "AI-DROP-02",
+      "module": "rider",
+      "name": "500 并发抢同一订单",
+      "category": "并发",
+      "request": {
+        "method": "POST",
+        "path": "/api/rider/grab/{orderId}",
+        "concurrent": 500
+      },
+      "expected": { "code": "仅 1 个 200，其余 40002" },
+      "humanReview": "剔除",
+      "reviewNote": "剔除理由：Apifox 手工跑不了并发，该场景已由性能测试报告第十节（20 骑手抢同一单）覆盖，避免重复"
+    }
+  ]
+}
