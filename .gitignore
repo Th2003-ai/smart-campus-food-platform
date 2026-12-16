@@ -35,6 +35,7 @@ pnpm-debug.log*
 # 本地私密配置（数据库密码、大模型 API Key 等）不得提交
 application-local.yml
 application-local.yaml
+.env
 .env.local
 .env.*.local
 logs/
