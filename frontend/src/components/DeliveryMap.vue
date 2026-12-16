@@ -22,9 +22,11 @@
       </div>
       <div class="hud-sub">
         {{
-          track?.stage === 'PICKUP'
-            ? '骑手正赶往商家'
-            : track?.rider?.online
+          (track?.orderStatus ?? 0) >= 4
+            ? '订单已送达'
+            : track?.stage === 'PICKUP'
+              ? '骑手正赶往商家'
+              : track?.rider?.online
               ? '骑手实时位置'
               : '按配送进度模拟'
         }}
