@@ -87,11 +87,11 @@ public class NlOrderService {
 
                     List<Dish> matched = filterAllergens(dishService.listByIds(dishIds), profile);
                     matched = ensureNamedDish(matched, candidates, request.getMessage(), profile);
-                    if (matched.isEmpty()) {
-                        // 模型没有给出有效菜品：用候选集兜底，保证一定有结果
+                    if (matched.isEmpty() && response.getReply().isEmpty()) {
+                        // 模型什么都没给：用候选集兜底，保证一定有结果。
+                        // 但模型已给出推荐语（比如「本店暂时没有茄子」）时不再塞销量榜，避免答非所问。
                         matched = fallbackByCandidates(candidates, profile);
-                        response.setReply(response.getReply().isEmpty()
-                                ? "没有完全符合的菜品，为你推荐几个相近的选择" : response.getReply());
+                        response.setReply("没有完全符合的菜品，为你推荐几个相近的选择");
                     }
                     response.setDishes(limit(matched));
                     response.setFallback(false);
@@ -194,11 +194,9 @@ public class NlOrderService {
             }
             List<Dish> matched = filterAllergens(dishService.listByIds(dishIds), profile);
             matched = ensureNamedDish(matched, candidates, request.getMessage(), profile);
-            if (matched.isEmpty()) {
+            if (matched.isEmpty() && response.getReply().isEmpty()) {
                 matched = fallbackByCandidates(candidates, profile);
-                if (response.getReply().isEmpty()) {
-                    response.setReply("没有完全符合的菜品，为你推荐几个相近的选择");
-                }
+                response.setReply("没有完全符合的菜品，为你推荐几个相近的选择");
             }
             response.setDishes(limit(matched));
             response.setFallback(false);
