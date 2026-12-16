@@ -63,6 +63,14 @@
               {{ soldOut ? '该菜品暂不可购买' : '加入购物车' }}
             </el-button>
             <el-button
+              v-if="fromAi"
+              text
+              type="primary"
+              @click="router.push('/student/ai-order')"
+            >
+              ← 返回 AI 点餐
+            </el-button>
+            <el-button
               v-if="dish.shopId"
               text
               type="primary"
@@ -103,6 +111,9 @@ const adding = ref(false)
 const quantity = ref(1)
 /** 用户忌口列表，用于在详情页提前提示（AI 点餐侧也有二次过滤） */
 const banned = ref<string[]>([])
+
+/** 是否从 AI 点餐页跳转进来（只有这条路径显示「返回 AI 点餐」） */
+const fromAi = computed(() => route.query.from === 'ai')
 
 const tags = computed(() => splitCsv(dish.value?.tags))
 const ingredients = computed(() => splitCsv(dish.value?.ingredients))

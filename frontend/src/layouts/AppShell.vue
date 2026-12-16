@@ -112,7 +112,12 @@
       </header>
 
       <main class="shell-main">
-        <router-view />
+        <!-- AI 点餐页缓存：去菜品详情再回来，对话内容还在 -->
+        <router-view v-slot="{ Component }">
+          <keep-alive :include="['StudentAiOrder']">
+            <component :is="Component" />
+          </keep-alive>
+        </router-view>
       </main>
     </div>
 

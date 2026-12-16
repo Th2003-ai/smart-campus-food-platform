@@ -53,7 +53,7 @@
                     >
                       加购
                     </el-button>
-                    <el-button size="small" text type="primary" @click="router.push(`/student/dish/${d.id}`)">
+                    <el-button size="small" text type="primary" @click="router.push(`/student/dish/${d.id}?from=ai`)">
                       详情
                     </el-button>
                   </div>
@@ -135,7 +135,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onActivated, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 
@@ -145,6 +145,8 @@ import type { Dish } from '@/api/dish'
 import { useCartStore } from '@/store/cart'
 import { money } from '@/utils/dict'
 import { dishCover } from '@/utils/image'
+
+defineOptions({ name: 'StudentAiOrder' })
 
 interface ChatMessage {
   role: 'user' | 'ai'
@@ -285,6 +287,12 @@ function onReset() {
 
 onMounted(() => {
   cartStore.refresh()
+})
+
+// KeepAlive 缓存后再次进入：购物车可能已变化，刷新一下并滚回底部
+onActivated(() => {
+  cartStore.refresh()
+  scrollToBottom()
 })
 </script>
 
