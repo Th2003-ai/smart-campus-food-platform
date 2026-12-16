@@ -138,7 +138,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watchEffect } from 'vue'
 import { ElMessage, ElNotification } from 'element-plus'
 import { useRoute, useRouter } from 'vue-router'
 
@@ -212,6 +212,13 @@ async function onSwitchRole(code: string) {
 }
 
 const portal = computed(() => (userStore.currentPortal || '').toUpperCase())
+
+// 主题切换：<html data-portal="student|merchant|rider|admin"> 决定整套配色（见 styles/theme.css）
+watchEffect(() => {
+  const key = (portal.value || 'student').toLowerCase()
+  document.documentElement.dataset.portal = key
+})
+
 const isStudent = computed(() => portal.value === 'STUDENT')
 const isRider = computed(() => portal.value === 'RIDER')
 const hasSidebar = computed(() => portal.value === 'MERCHANT' || portal.value === 'ADMIN')
@@ -356,15 +363,17 @@ onUnmounted(() => {
 .shell {
   display: flex;
   min-height: 100vh;
-  background: var(--campus-bg, #f5f6f8);
+  /* 底色由 body 的主题渐变提供（styles/theme.css），这里不要再盖一层纯色 */
+  background: transparent;
 }
 
 /* ---------------- 侧栏（商户 / 管理） ---------------- */
 .shell-aside {
   width: 216px;
   flex: 0 0 216px;
-  background: #fff;
-  border-right: 1px solid #eef0f3;
+  background: var(--shell-aside-bg, #fff);
+  color: var(--shell-aside-text, inherit);
+  border-right: 1px solid var(--shell-border, #eef0f3);
   display: flex;
   flex-direction: column;
   position: sticky;
@@ -380,6 +389,7 @@ onUnmounted(() => {
   font-size: 18px;
   font-weight: 700;
   line-height: 1.2;
+  letter-spacing: 0.5px;
   cursor: pointer;
 }
 .brand-dot {
@@ -387,10 +397,11 @@ onUnmounted(() => {
   height: 10px;
   border-radius: 50%;
   background: var(--campus-primary, #2f6bff);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--campus-primary, #2f6bff) 22%, transparent);
 }
 .aside-portal {
   padding: 0 18px 10px;
-  color: var(--text-muted);
+  color: var(--shell-aside-muted, var(--text-muted));
   font-size: 12px;
 }
 .aside-nav {
@@ -407,18 +418,22 @@ onUnmounted(() => {
   gap: 10px;
   padding: 10px 12px;
   border-radius: 10px;
-  color: #41464d;
+  color: var(--shell-aside-text, #41464d);
   font-size: 14px;
   line-height: 1.5;
-  transition: background 0.15s;
+  opacity: 0.82;
+  transition: background 0.15s, opacity 0.15s;
 }
 .aside-item:hover {
-  background: #f4f6fa;
+  background: color-mix(in srgb, var(--campus-primary, #2f6bff) 12%, transparent);
+  opacity: 1;
 }
 .aside-item.active {
-  background: #eef3ff;
-  color: var(--campus-primary, #2f6bff);
+  background: var(--shell-active-bg, #eef3ff);
+  color: #fff;
+  box-shadow: inset 3px 0 0 var(--campus-primary, #2f6bff);
   font-weight: 600;
+  opacity: 1;
 }
 .aside-icon {
   width: 18px;
@@ -429,11 +444,11 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   padding: 12px 16px;
-  border-top: 1px solid #eef0f3;
+  border-top: 1px solid var(--shell-border, #eef0f3);
 }
 .user-name {
   font-size: 13px;
-  color: #5b6168;
+  color: var(--shell-aside-muted, #5b6168);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -455,8 +470,9 @@ onUnmounted(() => {
   gap: 18px;
   height: 60px;
   padding: 0 24px;
-  background: #fff;
-  border-bottom: 1px solid #eef0f3;
+  background: var(--shell-header-bg, #fff);
+  border-bottom: 1px solid var(--shell-border, #eef0f3);
+  box-shadow: 0 2px 10px rgba(17, 24, 39, 0.04);
 }
 .header-left {
   display: flex;
@@ -476,16 +492,16 @@ onUnmounted(() => {
 .brand-tag {
   padding: 2px 8px;
   border-radius: 999px;
-  background: #eef3ff;
+  background: color-mix(in srgb, var(--campus-primary, #2f6bff) 12%, #fff);
   color: var(--campus-primary, #2f6bff);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 600;
 }
 .location {
   padding: 4px 10px;
   border-radius: 999px;
-  background: #f4f6fa;
-  color: #5b6168;
+  background: color-mix(in srgb, var(--campus-primary, #2f6bff) 10%, #fff);
+  color: var(--campus-primary, #2f6bff);
   font-size: 13px;
   white-space: nowrap;
 }
@@ -543,14 +559,17 @@ onUnmounted(() => {
   color: #41464d;
   font-size: 14px;
   white-space: nowrap;
+  transition: background 0.15s, color 0.15s;
 }
 .nav-item:hover {
-  background: #f4f6fa;
+  background: color-mix(in srgb, var(--campus-primary, #2f6bff) 10%, #fff);
+  color: var(--campus-primary, #2f6bff);
 }
 .nav-item.active {
-  background: #eef3ff;
-  color: var(--campus-primary, #2f6bff);
+  background: var(--campus-primary, #2f6bff);
+  color: #fff;
   font-weight: 600;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--campus-primary, #2f6bff) 30%, transparent);
 }
 .header-actions {
   margin-left: auto;
@@ -676,8 +695,8 @@ onUnmounted(() => {
     bottom: 0;
     z-index: 30;
     display: flex;
-    background: #fff;
-    border-top: 1px solid #eef0f3;
+    background: var(--shell-header-bg, #fff);
+    border-top: 1px solid var(--shell-border, #eef0f3);
     padding: 6px 0 calc(6px + env(safe-area-inset-bottom));
   }
   .tab-item {

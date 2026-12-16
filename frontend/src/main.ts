@@ -11,6 +11,8 @@ import 'element-plus/theme-chalk/el-message-box.css'
 import 'element-plus/theme-chalk/el-notification.css'
 import 'element-plus/theme-chalk/el-loading.css'
 import '@/styles/index.css'
+// 四端配色：按 <html data-portal> 切换，放在最后以覆盖 element-plus 变量
+import '@/styles/theme.css'
 
 import App from '@/App.vue'
 import router from '@/router'

@@ -1,0 +1,160 @@
+/*
+ * 四端主题色。
+ *
+ * 做法：按门户给 <html data-portal="..."> 挂一套 CSS 变量（含 Element Plus 的
+ * --el-color-primary 系列），组件和视图一行不用改就能换肤；弹窗/下拉会被
+ * teleport 到 body 下，所以变量挂在 html 上而不是 .shell 上。
+ *
+ * 四端性格：
+ *   student  暖橙（食欲）      merchant 青绿（新鲜/经营）
+ *   rider    速度蓝            admin    靛紫（管理台）
+ */
+
+/* ---------------- 学生端：暖橙 ---------------- */
+html[data-portal='student'] {
+  --campus-primary: #ff6b35;
+  --campus-bg: #fff6ef;
+  --campus-page-gradient: radial-gradient(1200px 520px at 12% -10%, #ffe3d0 0%, transparent 62%),
+    radial-gradient(900px 420px at 100% 0%, #ffd9c2 0%, transparent 55%), #fff6ef;
+  --shell-header-bg: #fffaf6;
+  --shell-aside-bg: #2b1a12;
+  --shell-aside-text: #f5e6dc;
+  --shell-aside-muted: #b09a8c;
+  --shell-active-bg: rgba(255, 107, 53, 0.18);
+  --shell-border: rgba(255, 107, 53, 0.16);
+  --el-color-primary: #ff6b35;
+  --el-color-primary-light-3: #ff8f66;
+  --el-color-primary-light-5: #ffab8c;
+  --el-color-primary-light-7: #ffcbb8;
+  --el-color-primary-light-8: #ffdccd;
+  --el-color-primary-light-9: #fff0e8;
+  --el-color-primary-dark-2: #e0561f;
+}
+
+/* ---------------- 商家端：青绿 ---------------- */
+html[data-portal='merchant'] {
+  --campus-primary: #0e9f6e;
+  --campus-bg: #f1fbf6;
+  --campus-page-gradient: radial-gradient(1100px 480px at 8% -12%, #d5f5e7 0%, transparent 60%),
+    radial-gradient(900px 400px at 100% 0%, #e6f7ef 0%, transparent 55%), #f1fbf6;
+  --shell-header-bg: #f7fdfa;
+  --shell-aside-bg: #0d2b22;
+  --shell-aside-text: #dff3ea;
+  --shell-aside-muted: #86ab9c;
+  --shell-active-bg: rgba(14, 159, 110, 0.22);
+  --shell-border: rgba(14, 159, 110, 0.18);
+  --el-color-primary: #0e9f6e;
+  --el-color-primary-light-3: #3db888;
+  --el-color-primary-light-5: #6fcaa3;
+  --el-color-primary-light-7: #a5ddc7;
+  --el-color-primary-light-8: #c4e9da;
+  --el-color-primary-light-9: #e5f7f0;
+  --el-color-primary-dark-2: #0b7f58;
+}
+
+/* ---------------- 骑手端：速度蓝 ---------------- */
+html[data-portal='rider'] {
+  --campus-primary: #2563eb;
+  --campus-bg: #f2f6ff;
+  --campus-page-gradient: radial-gradient(1100px 480px at 10% -12%, #dbe6ff 0%, transparent 62%),
+    radial-gradient(900px 420px at 100% 0%, #e3edff 0%, transparent 55%), #f2f6ff;
+  --shell-header-bg: #f7faff;
+  --shell-aside-bg: #0f1d3a;
+  --shell-aside-text: #e2ebff;
+  --shell-aside-muted: #8093b8;
+  --shell-active-bg: rgba(37, 99, 235, 0.24);
+  --shell-border: rgba(37, 99, 235, 0.18);
+  --el-color-primary: #2563eb;
+  --el-color-primary-light-3: #5484ee;
+  --el-color-primary-light-5: #8aabf4;
+  --el-color-primary-light-7: #b6caf8;
+  --el-color-primary-light-8: #cfdcfa;
+  --el-color-primary-light-9: #eaf1fe;
+  --el-color-primary-dark-2: #1c4fbc;
+}
+
+/* ---------------- 客服/管理端：靛紫 ---------------- */
+html[data-portal='admin'] {
+  --campus-primary: #7c3aed;
+  --campus-bg: #f7f4ff;
+  --campus-page-gradient: radial-gradient(1100px 480px at 10% -12%, #e6dbff 0%, transparent 62%),
+    radial-gradient(900px 420px at 100% 0%, #eee6ff 0%, transparent 55%), #f7f4ff;
+  --shell-header-bg: #fbf9ff;
+  --shell-aside-bg: #1c1233;
+  --shell-aside-text: #e9e0ff;
+  --shell-aside-muted: #9c8cc0;
+  --shell-active-bg: rgba(124, 58, 237, 0.26);
+  --shell-border: rgba(124, 58, 237, 0.18);
+  --el-color-primary: #7c3aed;
+  --el-color-primary-light-3: #9963f1;
+  --el-color-primary-light-5: #b78ef5;
+  --el-color-primary-light-7: #d3bcf9;
+  --el-color-primary-light-8: #e0d0fb;
+  --el-color-primary-light-9: #f0e9fe;
+  --el-color-primary-dark-2: #6329c4;
+}
+
+/* 页面底色：四端都带一层暖/冷调渐变，避免整屏死白 */
+body {
+  background: var(--campus-page-gradient, var(--campus-bg, #f5f7fb)) fixed;
+}
+
+/* ---------------- 卡片、表格、控件统一 ---------------- */
+.el-card {
+  border: 1px solid rgba(17, 24, 39, 0.06);
+  border-radius: 16px;
+  box-shadow: 0 6px 18px rgba(17, 24, 39, 0.06);
+}
+
+.el-card__header {
+  border-bottom: 1px solid rgba(17, 24, 39, 0.06);
+  font-weight: 600;
+}
+
+.el-button {
+  border-radius: 10px;
+}
+
+.el-button--primary {
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--campus-primary, #2f6bff) 28%, transparent);
+}
+
+.el-tag {
+  border-radius: 8px;
+}
+
+.el-table th.el-table__cell {
+  background: color-mix(in srgb, var(--campus-primary, #2f6bff) 8%, #fff);
+}
+
+.el-table {
+  --el-table-row-hover-bg-color: color-mix(in srgb, var(--campus-primary, #2f6bff) 6%, #fff);
+}
+
+.el-input__wrapper,
+.el-textarea__inner,
+.el-select__wrapper {
+  border-radius: 10px;
+}
+
+.el-pagination.is-background .el-pager li.is-active {
+  background: var(--campus-primary, #2f6bff);
+}
+
+/* 页面标题左侧加一条主题色竖条，弱化「纯白一片」的观感 */
+.page-title {
+  position: relative;
+  padding-left: 12px;
+}
+
+.page-title::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 4px;
+  height: 18px;
+  border-radius: 2px;
+  transform: translateY(-50%);
+  background: var(--campus-primary, #2f6bff);
+}
