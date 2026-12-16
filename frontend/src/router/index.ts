@@ -49,7 +49,7 @@ const routes: RouteRecordRaw[] = [
         path: 'ai-order',
         name: 'StudentAiOrder',
         component: () => import('@/views/student/AiOrder.vue'),
-        meta: { title: 'AI 点餐' }
+        meta: { title: 'AI 点餐', wide: true }
       },
       {
         path: 'voice',

@@ -78,7 +78,7 @@ public class NlOrderService {
 
                 if (json != null) {
                     response.setReply(json.path("reply").asText(""));
-                    response.setConditions(toMap(json.path("conditions")));
+                    response.setConditions(conditionsWithProfile(json.path("conditions"), profile));
 
                     List<String> dishIds = new ArrayList<>();
                     for (JsonNode node : json.path("dishIds")) {
@@ -86,6 +86,7 @@ public class NlOrderService {
                     }
 
                     List<Dish> matched = filterAllergens(dishService.listByIds(dishIds), profile);
+                    matched = ensureNamedDish(matched, candidates, request.getMessage(), profile);
                     if (matched.isEmpty()) {
                         // 模型没有给出有效菜品：用候选集兜底，保证一定有结果
                         matched = fallbackByCandidates(candidates, profile);
@@ -186,12 +187,13 @@ public class NlOrderService {
             if (reply.isEmpty()) {
                 response.setReply(json.path("reply").asText(""));
             }
-            response.setConditions(toMap(json.path("conditions")));
+            response.setConditions(conditionsWithProfile(json.path("conditions"), profile));
             List<String> dishIds = new ArrayList<>();
             for (JsonNode node : json.path("dishIds")) {
                 dishIds.add(node.asText());
             }
             List<Dish> matched = filterAllergens(dishService.listByIds(dishIds), profile);
+            matched = ensureNamedDish(matched, candidates, request.getMessage(), profile);
             if (matched.isEmpty()) {
                 matched = fallbackByCandidates(candidates, profile);
                 if (response.getReply().isEmpty()) {
@@ -213,6 +215,24 @@ public class NlOrderService {
 
         SseSupport.send(emitter, "done", response);
         SseSupport.complete(emitter);
+    }
+
+    /** 忌口/过敏由后端硬过滤，条件标签也以后端档案为准，避免模型漏填造成误导 */
+    private Map<String, Object> conditionsWithProfile(JsonNode node, DietProfile profile) {
+        Map<String, Object> map = toMap(node);
+        if (profile == null) {
+            return map;
+        }
+        List<String> banned = splitTokens(profile.getAllergyFoods());
+        banned.addAll(splitTokens(profile.getDislikeFoods()));
+        if (banned.isEmpty()) {
+            return map;
+        }
+        String existing = String.valueOf(map.getOrDefault("avoid", "无"));
+        if (!StringUtils.hasText(existing) || "无".equals(existing)) {
+            map.put("avoid", String.join(",", banned));
+        }
+        return map;
     }
 
     /** 解析流式输出里 {@code ###JSON###} 之后的 JSON；解析失败返回 null 走降级 */
@@ -291,6 +311,44 @@ public class NlOrderService {
     }
 
     // ------------------------------------------------------------------
+
+    /**
+     * 学生原话里点名要的菜（如「我就要回锅肉」）必须出现在结果最前面。
+     *
+     * <p>模型容易因为饮食档案里的「减脂」把人劝退，这里做服务端兜底：
+     * 只要候选里存在这个菜、且它不含忌口/过敏原，就强制置顶。
+     */
+    private List<Dish> ensureNamedDish(List<Dish> matched, List<Dish> candidates,
+                                      String message, DietProfile profile) {
+        if (matched == null) {
+            return List.of();
+        }
+        if (!StringUtils.hasText(message)) {
+            return matched;
+        }
+        Dish named = null;
+        for (Dish dish : candidates) {
+            String name = dish.getDishName();
+            if (StringUtils.hasText(name) && name.length() > 1 && message.contains(name)) {
+                named = dish;
+                break;
+            }
+        }
+        if (named == null) {
+            return matched;
+        }
+        final Dish target = named;
+        boolean already = matched.stream().anyMatch(d -> target.getId().equals(d.getId()));
+        // 含忌口/过敏原是硬约束，点名也不放行
+        boolean allergenSafe = !filterAllergens(List.of(target), profile).isEmpty();
+        if (already || !allergenSafe) {
+            return matched;
+        }
+        List<Dish> result = new ArrayList<>(matched.size() + 1);
+        result.add(named);
+        result.addAll(matched);
+        return result;
+    }
 
     /** 无历史数据或模型无结果时：按销量取候选集（冷启动策略） */
     private List<Dish> fallbackByCandidates(List<Dish> candidates, DietProfile profile) {

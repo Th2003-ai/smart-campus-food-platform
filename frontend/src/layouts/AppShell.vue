@@ -1,5 +1,5 @@
 <template>
-  <div class="shell" :class="{ 'has-sidebar': hasSidebar }">
+  <div class="shell" :class="{ 'has-sidebar': hasSidebar, 'is-wide': isWide }">
     <!-- 工作台侧栏：商户 / 管理 -->
     <aside v-if="hasSidebar" class="shell-aside">
       <div class="aside-brand" @click="goHome">
@@ -210,6 +210,8 @@ const portal = computed(() => (userStore.currentPortal || '').toUpperCase())
 const isStudent = computed(() => portal.value === 'STUDENT')
 const isRider = computed(() => portal.value === 'RIDER')
 const hasSidebar = computed(() => portal.value === 'MERCHANT' || portal.value === 'ADMIN')
+// 宽屏页面（如 AI 点餐两栏布局）不受 1200px 容器限制，避免右侧大片留白
+const isWide = computed(() => route.meta?.wide === true)
 
 const portalLabel = computed(() => {
   const map: Record<string, string> = {
@@ -589,6 +591,9 @@ onUnmounted(() => {
   margin: 0 auto;
 }
 .shell.has-sidebar .shell-main {
+  max-width: none;
+}
+.shell.is-wide .shell-main {
   max-width: none;
 }
 
