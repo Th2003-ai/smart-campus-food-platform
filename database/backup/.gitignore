@@ -1,0 +1,4 @@
+# 备份产物不纳入版本管理
+backup/
+incr_*.sql
+*.log

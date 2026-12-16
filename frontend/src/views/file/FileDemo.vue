@@ -12,10 +12,14 @@
         <!-- ① 大文件分片上传 -->
         <el-tab-pane label="① 大文件分片上传" name="big">
           <div class="row">
-            <input ref="bigInputRef" type="file" class="hidden-input" @change="onBigFileChange" />
+            <input ref="bigInputRef" type="file" :accept="ACCEPT_ATTR" class="hidden-input" @change="onBigFileChange" />
             <el-button type="primary" @click="bigInputRef?.click()">选择大文件</el-button>
             <span v-if="bigFile" class="text-muted">{{ bigFile.name }}（{{ fmtSize(bigFile.size) }}）</span>
             <el-switch v-model="simulateCorrupt" active-text="模拟分片损坏" />
+          </div>
+          <div class="meta text-muted">
+            允许的类型：{{ ALLOWED_EXTENSIONS.join(' / ') }}
+            （后端会校验扩展名白名单 + 文件头魔数，改扩展名绕不过去；单文件上限 2GB、单片 20MB）
           </div>
 
           <div class="row">
@@ -40,12 +44,12 @@
         <!-- ② 小文件批量上传 -->
         <el-tab-pane label="② 小文件批量上传" name="batch">
           <div class="row">
-            <input ref="batchInputRef" type="file" multiple class="hidden-input" @change="onBatchFilesChange" />
+            <input ref="batchInputRef" type="file" multiple :accept="ACCEPT_ATTR" class="hidden-input" @change="onBatchFilesChange" />
             <el-button type="primary" @click="batchInputRef?.click()">选择多个小文件</el-button>
             <el-button type="success" :disabled="!batchFiles.length || batchUploading" @click="startBatchUpload">
               批量上传
             </el-button>
-            <span class="text-muted">已选 {{ batchFiles.length }} 个</span>
+            <span class="text-muted">已选 {{ batchFiles.length }} 个（单个 ≤ 20MB）</span>
           </div>
           <el-progress :percentage="batchProgress" :stroke-width="14" />
           <el-table v-if="batchResults.length" :data="batchResults" size="small" class="mt">
@@ -151,6 +155,34 @@ const CHUNK_SIZE = 5 * 1024 * 1024
 const DOWNLOAD_CHUNK = 1024 * 1024
 const PARALLEL_THREADS = 4
 
+/**
+ * 与后端 `campus.file.allowed-extensions` 保持一致。
+ * 前端只做「提前告知」，真正的安全边界在后端（扩展名白名单 + 文件头魔数），
+ * 这里拦一下可以少一次无效的网络往返。
+ */
+const ALLOWED_EXTENSIONS = [
+  'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp',
+  'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
+  'txt', 'csv', 'md',
+  'zip', 'rar', '7z',
+  'mp4', 'webm', 'mp3', 'wav'
+]
+const ACCEPT_ATTR = ALLOWED_EXTENSIONS.map((ext) => `.${ext}`).join(',')
+
+function fileExt(name: string) {
+  const dot = name.lastIndexOf('.')
+  return dot < 0 ? '' : name.slice(dot + 1).toLowerCase()
+}
+
+/** 返回空串表示通过，否则返回原因（与后端错误文案保持同一口气） */
+function localCheck(file: File, maxBytes = 20 * 1024 * 1024) {
+  const ext = fileExt(file.name)
+  if (!ext) return '文件缺少扩展名'
+  if (!ALLOWED_EXTENSIONS.includes(ext)) return `不支持的文件类型 .${ext}`
+  if (file.size > maxBytes) return `单个文件超过 ${fmtSize(maxBytes)}`
+  return ''
+}
+
 const tab = ref('big')
 const logs = ref<string[]>([])
 
@@ -194,12 +226,23 @@ const uploadedSet = new Set<number>()
 
 function onBigFileChange(event: Event) {
   const target = event.target as HTMLInputElement
-  bigFile.value = target.files?.[0] ?? null
+  const picked = target.files?.[0] ?? null
+  bigFile.value = picked
   bigProgress.value = 0
   bigStatus.value = '待开始'
   downloadUrl.value = ''
   uploadedChunks.value = 0
   totalChunks.value = 0
+  target.value = ''
+  if (!picked) return
+  // 分片上传的整文件上限是 2GB（单片仍受 20MB 限制）
+  const reason = localCheck(picked, 2 * 1024 * 1024 * 1024)
+  if (reason) {
+    bigFile.value = null
+    bigStatus.value = `已拒绝：${reason}`
+    appendLog(`本地预校验拦截：${picked.name} ← ${reason}`)
+    ElMessage.warning(reason)
+  }
 }
 
 /** 计算整个文件的 MD5（一次性读入，演示够用；超大文件可改成分块增量） */
@@ -341,7 +384,19 @@ const batchResults = ref<BatchItem[]>([])
 
 function onBatchFilesChange(event: Event) {
   const target = event.target as HTMLInputElement
-  batchFiles.value = Array.from(target.files ?? [])
+  const picked = Array.from(target.files ?? [])
+  target.value = ''
+  const accepted: File[] = []
+  picked.forEach((file) => {
+    const reason = localCheck(file)
+    if (reason) {
+      appendLog(`本地预校验拦截：${file.name} ← ${reason}`)
+      ElMessage.warning(`${file.name}：${reason}`)
+    } else {
+      accepted.push(file)
+    }
+  })
+  batchFiles.value = accepted
   batchResults.value = []
   batchProgress.value = 0
 }
