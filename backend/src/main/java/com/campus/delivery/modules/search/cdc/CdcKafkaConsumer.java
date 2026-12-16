@@ -20,7 +20,7 @@ public class CdcKafkaConsumer {
     @KafkaListener(
             topics = "${campus.cdc.topic:campus.cdc}",
             groupId = "campus-cdc-es",
-            autoStartup = "${campus.cdc.enabled:false}")
+            autoStartup = "${campus.mq.kafka.enabled:false}")
     public void onMessage(String message) {
         try {
             CdcEvent event = objectMapper.readValue(message, CdcEvent.class);

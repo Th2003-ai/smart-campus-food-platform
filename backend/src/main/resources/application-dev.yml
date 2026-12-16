@@ -106,7 +106,9 @@ spring:
 
 mybatis-plus:
   configuration:
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    # 默认关闭 SQL 标准输出，避免控制台被定时同步查询刷屏；
+    # 需要看 SQL 时可设环境变量 SQL_LOG_IMPL=org.apache.ibatis.logging.stdout.StdOutImpl
+    log-impl: ${SQL_LOG_IMPL:org.apache.ibatis.logging.nologging.NoLoggingImpl}
 
 logging:
   level:

@@ -55,7 +55,7 @@ https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions
 **方式 A：环境变量（推荐，Key 不落文件）**
 
 ```powershell
-$env:DASHSCOPE_API_KEY = "sk-你的Key"
+$env:LLM_API_KEY = "sk-你的Key"
 cd backend
 mvn spring-boot:run
 ```

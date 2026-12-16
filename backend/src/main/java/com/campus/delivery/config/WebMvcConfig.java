@@ -6,6 +6,7 @@ import com.campus.delivery.security.RateLimitInterceptor;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.CacheControl;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.ResourceHandlerRegistry;
@@ -44,8 +45,8 @@ public class WebMvcConfig implements WebMvcConfigurer {
             // 「评价列表公开、提交需登录」由 AuthInterceptor#PUBLIC_GET_PATHS 按方法处理。
             "/error",
             "/static/**",
-            // 文件模块（分片上传/下载）不要求登录，便于独立演示与直接下载
-            "/files/**",
+            // 文件下载保持可直链访问（<a href> 不带 token）；上传/删除/列表必须登录并走权限校验
+            "/files/*/download",
             // 字典数据（分类/配置）公开只读，PPT 第 21 页演示用
             "/dicts/**",
             "/ws/**",
@@ -89,9 +90,11 @@ public class WebMvcConfig implements WebMvcConfigurer {
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
         // 菜品图片：优先本地上传目录，找不到时回退到源码资源（随 Git/JAR 分发）
+        // no-cache 让浏览器每次校验 Last-Modified，换图后不会长期显示旧缓存
         registry.addResourceHandler("/static/dishes/**")
                 .addResourceLocations("file:" + ensureTrailingSlash(localFilePath) + "dishes/",
-                        "classpath:/dish-images/");
+                        "classpath:/dish-images/")
+                .setCacheControl(CacheControl.noCache());
 
         // 本地存储的上传文件（生产环境改用对象存储后本段可移除）
         registry.addResourceHandler("/static/**")

@@ -371,7 +371,12 @@ public class ChatService {
         chatMessageMapper.insert(message);
         // 新消息让本会话的「最新一条」与各方未读数缓存失效
         evict(CACHE_LAST + orderId);
-        participants(orderId).forEach(pid -> evict(CACHE_UNREAD + orderId + ":" + pid));
+        if (isSupportRoom(orderId)) {
+            // 客服会话不是订单，不能走 participants(orderId) 查订单，否则落库后抛 404
+            evict(CACHE_UNREAD + orderId + ":" + supportOwner(orderId));
+        } else {
+            participants(orderId).forEach(pid -> evict(CACHE_UNREAD + orderId + ":" + pid));
+        }
         log.info("聊天消息: orderId={}, from={}({}), type={}, len={}",
                 orderId, fromUserId, fromRole, type, text.length());
         return message;

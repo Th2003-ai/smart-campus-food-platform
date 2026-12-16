@@ -21,6 +21,7 @@ REDIS = r"D:\SE\redis-5.0.14.1\redis-cli.exe"
 UPLOAD_DIRS = [
     os.path.join(ROOT, "backend", "uploads", "dishes"),
     os.path.join(ROOT, "uploads", "dishes"),
+    os.path.join(ROOT, "backend", "src", "main", "resources", "dish-images"),
 ]
 ENV = dict(os.environ)
 ENV.setdefault("MYSQL_PWD", os.environ.get("DB_PASSWORD", ""))
@@ -74,6 +75,17 @@ def main():
         print(f"OK {name} -> {by_id[dish_id]} ({dish_id})")
     if os.path.exists(REDIS):
         subprocess.run([REDIS, "flushdb"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    # 同步图片路径 SQL，方便队友拉代码后执行
+    resource_dir = UPLOAD_DIRS[2]
+    lines = ["-- 菜品图片路径同步（2026-12-15）",
+             "-- 图片随源码位于 backend/src/main/resources/dish-images/，",
+             "-- 队友拉代码后执行本脚本即可；重复执行无副作用。",
+             "USE campus_ai_delivery;", ""]
+    for file_name in sorted(os.listdir(resource_dir)):
+        stem, _ = os.path.splitext(file_name)
+        lines.append(f"UPDATE dish SET image='/api/static/dishes/{file_name}' WHERE id='{stem}';")
+    with open(os.path.join(ROOT, "database", "upgrade-2026-12-15-dish-images.sql"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
     print(f"imported={imported}, unmatched={unmatched}")
 
 

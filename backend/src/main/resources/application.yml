@@ -56,8 +56,8 @@ mybatis-plus:
   type-aliases-package: com.campus.delivery.modules.*.entity
   configuration:
     map-underscore-to-camel-case: true
-    # 生产环境请改为 org.apache.ibatis.logging.nologging.NoLoggingImpl
-    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+    # 默认关闭 SQL 标准输出；需要看 SQL 时设 SQL_LOG_IMPL=org.apache.ibatis.logging.stdout.StdOutImpl
+    log-impl: ${SQL_LOG_IMPL:org.apache.ibatis.logging.nologging.NoLoggingImpl}
   global-config:
     banner: false
     db-config:
@@ -98,10 +98,10 @@ campus:
   # 大模型：API Key 只存服务端，禁止下发前端
   ai:
     enabled: ${LLM_ENABLED:true}
-    provider: ${LLM_PROVIDER:openai-compatible}
-    api-url: ${LLM_API_URL:https://api.example.com/v1/chat/completions}
+    provider: ${LLM_PROVIDER:dashscope-qwen}
+    api-url: ${LLM_API_URL:https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions}
     api-key: ${LLM_API_KEY:}
-    model: ${LLM_MODEL:your-model-name}
+    model: ${LLM_MODEL:qwen-plus}
     temperature: ${LLM_TEMPERATURE:0.7}
     max-tokens: ${LLM_MAX_TOKENS:2048}
     timeout-ms: ${LLM_TIMEOUT_MS:15000}

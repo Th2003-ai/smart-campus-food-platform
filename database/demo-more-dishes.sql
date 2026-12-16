@@ -6,7 +6,7 @@
 -- =====================================================================
 USE campus_ai_delivery;
 
--- 1. 浣水餐厅、第三学生食堂补齐分类
+-- 1. 浣水餐厅、秋实美食城补齐分类
 INSERT IGNORE INTO dish_category (id, shop_id, name, sort, status) VALUES
   ('DC0000000000000000000000000008', 'SH0000000000000000000000000002', '热销', 1, 1),
   ('DC0000000000000000000000000009', 'SH0000000000000000000000000002', '荤菜', 2, 1),
@@ -20,7 +20,7 @@ INSERT IGNORE INTO dish_category (id, shop_id, name, sort, status) VALUES
   ('DC0000000000000000000000000017', 'SH0000000000000000000000000003', '小吃', 5, 1),
   ('DC0000000000000000000000000018', 'SH0000000000000000000000000003', '饮品', 6, 1);
 
--- 2. 西苑教工餐厅：补 10 道
+-- 2. 龙湖餐厅：补 10 道
 INSERT IGNORE INTO dish
 (id, shop_id, category_id, dish_name, price, description, tags, ingredients,
  stock, status, monthly_sales, score, cfn_class) VALUES
@@ -60,7 +60,7 @@ INSERT IGNORE INTO dish
 ('DI000000000000000000000000000128', 'SH0000000000000000000000000002', 'DC0000000000000000000000000012', '银耳汤', 4.00, '冰糖银耳，润燥解腻。', '甜品,不辣', '银耳,冰糖,红枣', 100, 1, 180, 4.60, '188'),
 ('DI000000000000000000000000000129', 'SH0000000000000000000000000002', 'DC0000000000000000000000000012', '冰糖雪梨', 5.00, '雪梨炖冰糖，清甜润喉。', '甜品,不辣', '雪梨,冰糖', 90, 1, 170, 4.65, '206');
 
--- 4. 第三学生食堂：补 22 道
+-- 4. 秋实美食城：补 22 道
 INSERT IGNORE INTO dish
 (id, shop_id, category_id, dish_name, price, description, tags, ingredients,
  stock, status, monthly_sales, score, cfn_class) VALUES

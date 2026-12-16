@@ -6,9 +6,9 @@
 USE campus_ai_delivery;
 
 UPDATE shop SET
-    shop_name = '西苑教工餐厅',
+    shop_name = '龙湖餐厅',
     address   = '四川师范大学成龙校区西苑',
-    description = '校园食堂·西苑，家常菜与教工窗口',
+    description = '校园食堂·龙湖，家常菜与教工窗口',
     lat = 30.566875, lng = 104.198575
 WHERE id = 'SH0000000000000000000000000001';
 
@@ -20,8 +20,8 @@ UPDATE shop SET
 WHERE id = 'SH0000000000000000000000000002';
 
 UPDATE shop SET
-    shop_name = '第三学生食堂',
+    shop_name = '秋实美食城',
     address   = '成龙大道二段1819号 四川师范大学成龙校区',
-    description = '校园食堂·三食堂，窗口多、性价比高',
+    description = '校园食堂·秋实，窗口多、性价比高',
     lat = 30.562625, lng = 104.205025
 WHERE id = 'SH0000000000000000000000000003';
