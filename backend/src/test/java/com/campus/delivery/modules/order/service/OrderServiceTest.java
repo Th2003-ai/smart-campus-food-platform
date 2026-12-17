@@ -7,6 +7,7 @@ import com.campus.delivery.common.enums.OrderStatus;
 import com.campus.delivery.common.exception.BusinessException;
 import com.campus.delivery.modules.cart.entity.CartItem;
 import com.campus.delivery.modules.cart.service.CartService;
+import com.campus.delivery.modules.delivery.mapper.RiderMapper;
 import com.campus.delivery.modules.dish.entity.Dish;
 import com.campus.delivery.modules.dish.service.DishService;
 import com.campus.delivery.modules.mq.KafkaOrderProducer;
@@ -80,6 +81,7 @@ class OrderServiceTest {
     @Mock private DishService dishService;
     @Mock private ShopService shopService;
     @Mock private OrderNotifyHandler orderNotifyHandler;
+    @Mock private RiderMapper riderMapper;
     @Mock private RedisTemplate<String, Object> redisTemplate;
     @Mock private StringRedisTemplate stringRedisTemplate;
     @Mock private OrderTimeoutQueue orderTimeoutQueue;
@@ -168,7 +170,7 @@ class OrderServiceTest {
 
         verify(dishService).deductStock("dish-1", 2);
         verify(paymentService).charge(order, "stu-1");
-        verify(cartService).clear("stu-1");
+        verify(cartService).removeItems(eq("stu-1"), any());
         verify(orderTimeoutQueue).enqueue("order-1");
         verify(orderMessageProducer).sendOrderCreate(any(OrderMessage.class));
         verify(kafkaOrderProducer).sendOrderCreate(any(OrderMessage.class));

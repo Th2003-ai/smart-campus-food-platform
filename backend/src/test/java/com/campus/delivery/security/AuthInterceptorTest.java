@@ -1,6 +1,7 @@
 package com.campus.delivery.security;
 
 import com.campus.delivery.common.exception.BusinessException;
+import com.campus.delivery.modules.admin.service.GroupPermissionService;
 import com.campus.delivery.modules.admin.service.PermissionService;
 import com.campus.delivery.modules.user.service.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -37,6 +38,7 @@ class AuthInterceptorTest {
     @Mock private JwtUtils jwtUtils;
     @Mock private AuthService authService;
     @Mock private PermissionService permissionService;
+    @Mock private GroupPermissionService groupPermissionService;
 
     @InjectMocks private AuthInterceptor interceptor;
 
@@ -44,14 +46,18 @@ class AuthInterceptorTest {
     private HttpServletResponse response;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         ReflectionTestUtils.setField(interceptor, "tokenHeader", "Authorization");
         ReflectionTestUtils.setField(interceptor, "tokenPrefix", "Bearer ");
         handler = mock(HandlerMethod.class);
+        when(handler.getMethod()).thenReturn(Object.class.getMethod("toString"));
         when(handler.getMethodAnnotation(RequiresRole.class)).thenReturn(null);
         when(handler.getMethodAnnotation(RequiresPerm.class)).thenReturn(null);
         when(handler.getBeanType()).thenReturn((Class) EmptyController.class);
         response = mock(HttpServletResponse.class);
+        // 用户组权限（默认拒绝）：默认全放行，个别用例再覆盖为 false
+        when(groupPermissionService.isAdmin(anyString())).thenReturn(false);
+        when(groupPermissionService.hasPriv(anyString(), anyString(), anyString(), anyString())).thenReturn(true);
     }
 
     @AfterEach
@@ -265,6 +271,8 @@ class AuthInterceptorTest {
         when(request.getHeader("Authorization")).thenReturn("Bearer t");
         when(jwtUtils.parseToken("t")).thenReturn(loginUser("u1", "MERCHANT", "MERCHANT"));
         when(permissionService.hasPerm(anyString(), anyString(), org.mockito.ArgumentMatchers.any()))
+                .thenReturn(false);
+        when(groupPermissionService.hasPriv(anyString(), anyString(), anyString(), anyString()))
                 .thenReturn(false);
 
         assertThatThrownBy(() -> interceptor.preHandle(request, response, handler))
