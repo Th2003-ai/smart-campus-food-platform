@@ -490,10 +490,13 @@ onUnmounted(() => {
   top: 0;
   z-index: 20;
   display: flex;
+  /* 允许换行：窗口变窄时导航整体落到第二行，而不是被裁掉划不到 */
+  flex-wrap: wrap;
   align-items: center;
   gap: 18px;
-  height: 60px;
-  padding: 0 24px;
+  row-gap: 6px;
+  min-height: 60px;
+  padding: 8px 24px;
   background: var(--shell-header-bg, #fff);
   border-bottom: 1px solid var(--shell-border, #eef0f3);
   box-shadow: 0 2px 10px rgba(17, 24, 39, 0.04);
@@ -563,18 +566,13 @@ onUnmounted(() => {
   opacity: 0.6;
 }
 .header-nav {
-  flex: 2 1 0;
+  flex: 2 1 260px;
   min-width: 0;
   display: flex;
+  /* 关键：换行而不是横向滚动。横向滚动条是隐藏的，鼠标用户划不到后面的菜单 */
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
-  -webkit-overflow-scrolling: touch;
-}
-.header-nav::-webkit-scrollbar {
-  display: none;
 }
 .nav-item {
   flex: 0 0 auto;
@@ -657,8 +655,10 @@ onUnmounted(() => {
   }
 }
 
-/* 再窄：顶部改成两行，操作区第一行、导航第二行，导航可横向滑动，绝不会被裁掉 */
-@media (max-width: 1200px) {
+/* 再窄：顶部改成两行，操作区第一行、导航第二行，导航自动换行，绝不会被裁掉
+   （原来断点是 1200px，1280~1440 之间导航靠 overflow-x 滑动，滚动条又是隐形的，
+   鼠标用户根本划不到「消息/个人中心」，所以把断点提到 1440px） */
+@media (max-width: 1440px) {
   .shell-header {
     flex-wrap: wrap;
     height: auto;
