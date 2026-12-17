@@ -11,9 +11,12 @@ x-backend-env: &backend-env
   ES_URIS: http://elasticsearch:9200
   CAMPUS_ES_ENABLED: "true"
   CAMPUS_ES_SYNC_MS: "60000"
-  # 容器里只运行应用和 ES 直连；CDC/Kafka 作为可选扩展，避免依赖 binlog 账号
-  CAMPUS_CDC_ENABLED: "false"
-  CAMPUS_MQ_KAFKA_ENABLED: "false"
+  # Kafka 作为全文检索 CDC 主链路；Debezium 只在 backend1 启动，消费端两个实例都可消费
+  CAMPUS_MQ_KAFKA_ENABLED: "true"
+  KAFKA_BOOTSTRAP: kafka:9092
+  CAMPUS_CDC_VIA_KAFKA: "true"
+  CAMPUS_CDC_USER: cdc
+  CAMPUS_CDC_PASSWORD: Cdc@Campus2026
   CAMPUS_MQ_RABBIT_ENABLED: "true"
   RABBIT_HOST: rabbitmq
   RABBIT_PORT: 5672
@@ -30,7 +33,13 @@ services:
   mysql:
     image: mysql:8.0
     container_name: campus-mysql
-    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    command: >
+      --character-set-server=utf8mb4
+      --collation-server=utf8mb4_unicode_ci
+      --server-id=1
+      --log-bin=mysql-bin
+      --binlog-format=ROW
+      --binlog-row-image=FULL
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-Campus@123456}
       MYSQL_DATABASE: campus_ai_delivery
@@ -98,6 +107,31 @@ services:
       retries: 10
     restart: unless-stopped
 
+  kafka:
+    image: apache/kafka:3.8.0
+    container_name: campus-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 3
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+    restart: unless-stopped
+
   backend1:
     build:
       context: ./backend
@@ -105,6 +139,8 @@ services:
     container_name: campus-backend1
     environment:
       <<: *backend-env
+      # 只有 backend1 启动 Debezium，避免两个实例使用同一 server-id 重复读取 binlog
+      CAMPUS_CDC_ENABLED: "true"
     depends_on:
       mysql:
         condition: service_healthy
@@ -113,6 +149,8 @@ services:
       elasticsearch:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
     volumes:
       - backend-uploads:/app/uploads
@@ -132,6 +170,7 @@ services:
     container_name: campus-backend2
     environment:
       <<: *backend-env
+      CAMPUS_CDC_ENABLED: "false"
     depends_on:
       backend1:
         condition: service_healthy
@@ -142,6 +181,8 @@ services:
       elasticsearch:
         condition: service_healthy
       rabbitmq:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
     volumes:
       - backend-uploads:/app/uploads
@@ -173,6 +214,7 @@ volumes:
   redis-data:
   es-data:
   rabbit-data:
+  kafka-data:
   backend-uploads:
   backend1-logs:
   backend2-logs:

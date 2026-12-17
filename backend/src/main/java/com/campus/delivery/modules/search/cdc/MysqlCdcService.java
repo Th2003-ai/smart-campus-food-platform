@@ -101,6 +101,8 @@ public class MysqlCdcService {
         props.setProperty("include.schema.changes", "false");
         props.setProperty("tombstones.on.delete", "false");
         props.setProperty("database.ssl.mode", "disabled");
+        // MySQL 8 + Connector/J 8 使用 caching_sha2/公钥认证时需要显式允许公钥检索
+        props.setProperty("database.allowPublicKeyRetrieval", "true");
         // MySQL 8 服务器默认时区可能是 UTC/中国标准时间，显式指定避免 Unrecognized time zone
         props.setProperty("database.connectionTimeZone", "Asia/Shanghai");
         props.setProperty("snapshot.mode", "initial");
@@ -131,31 +133,39 @@ public class MysqlCdcService {
                 return;
             }
             CdcEvent cdcEvent = new CdcEvent(table, op, id);
-            // 先保证实时性：进程内直接写 ES（幂等）
-            cdcIndexService.apply(cdcEvent);
-            if (!"r".equals(op)) {
-                log.info("CDC 实时同步: table={}, op={}, id={}", table, op, id);
+            boolean viaKafka = kafkaEnabled && properties.isViaKafka();
+            if (viaKafka) {
+                // 主链路：Kafka 发送成功则交给 CdcKafkaConsumer 写 ES；
+                // 发送失败立即降级为进程内直写，保证 Kafka 故障时搜索仍可更新。
+                if (!sendToKafka(id, cdcEvent)) {
+                    log.warn("CDC 发 Kafka 失败，降级直写 ES: table={}, op={}, id={}", table, op, id);
+                    cdcIndexService.apply(cdcEvent);
+                }
+            } else {
+                cdcIndexService.apply(cdcEvent);
             }
-            // 同时投递 Kafka，供“binlog → Kafka → 消费者”链路演示
-            if (kafkaEnabled && properties.isViaKafka()) {
-                sendToKafka(id, cdcEvent);
+            if (!"r".equals(op)) {
+                log.info("CDC 实时同步: table={}, op={}, id={}, viaKafka={}", table, op, id, viaKafka);
             }
         } catch (Exception e) {
             log.warn("CDC 事件解析失败: {}", e.getMessage());
         }
     }
 
-    /** 投递 Kafka（独立方法，避免在 onChange 里嵌套 try；Sonar S1141） */
-    private void sendToKafka(String id, CdcEvent cdcEvent) {
+    /** 投递 Kafka；返回是否成功，失败时由调用方直写 ES 兜底。 */
+    private boolean sendToKafka(String id, CdcEvent cdcEvent) {
         try {
             String payload = objectMapper.writeValueAsString(cdcEvent);
             kafkaTemplate.send(properties.getTopic(), id, payload)
-                    .get(1, TimeUnit.SECONDS);
+                    .get(2, TimeUnit.SECONDS);
+            return true;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             log.warn("CDC 发 Kafka 被中断");
+            return false;
         } catch (Exception e) {
-            log.warn("CDC 发 Kafka 失败（ES 已由直连写入）: {}", e.getMessage());
+            log.warn("CDC 发 Kafka 失败: {}", e.getMessage());
+            return false;
         }
     }
 

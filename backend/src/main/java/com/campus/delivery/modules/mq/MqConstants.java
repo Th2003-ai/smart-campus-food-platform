@@ -34,4 +34,13 @@ public final class MqConstants {
 
     /** 用户行为 topic（按 dishId 哈希分区，供 Flink 实时热度统计） */
     public static final String BEHAVIOR_TOPIC = "t.behavior";
+
+    /** 全文检索 CDC topic（按业务主键哈希分区，保证同一文档事件有序） */
+    public static final String CDC_TOPIC = "campus.cdc";
+
+    /** CDC 消费重试耗尽后的死信 topic，人工排查后可回放 */
+    public static final String CDC_DLT_TOPIC = "campus.cdc.dlt";
+
+    /** CDC 消费组，多实例部署时同一分区只被一个实例消费 */
+    public static final String CDC_GROUP = "campus-cdc-es";
 }

@@ -33,4 +33,22 @@ public class KafkaTopicConfig {
                 .replicas(1)
                 .build();
     }
+
+    /** 全文检索 CDC topic：按业务主键分区，同一条文档的 binlog 事件保持有序 */
+    @Bean
+    public NewTopic cdcTopic() {
+        return TopicBuilder.name(MqConstants.CDC_TOPIC)
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
+
+    /** CDC 死信 topic：消费重试耗尽或消息格式错误时保留原始报文 */
+    @Bean
+    public NewTopic cdcDeadLetterTopic() {
+        return TopicBuilder.name(MqConstants.CDC_DLT_TOPIC)
+                .partitions(3)
+                .replicas(1)
+                .build();
+    }
 }

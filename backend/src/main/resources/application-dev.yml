@@ -90,6 +90,10 @@ spring:
       properties:
         linger.ms: 0
         enable.idempotence: true
+        # Kafka 不可用时快速失败，让 CDC 立即走直写 ES 兜底，避免拖住 binlog 线程
+        max.block.ms: 2000
+        request.timeout.ms: 4000
+        delivery.timeout.ms: 8000
     consumer:
       group-id: g.order.create
       auto-offset-reset: earliest
@@ -131,9 +135,10 @@ campus:
   # CDC（方案三）：MySQL binlog → Debezium → Kafka → ES
   cdc:
     enabled: ${CAMPUS_CDC_ENABLED:true}
-    host: ${MYSQL_HOST:localhost}
-    port: ${MYSQL_PORT:3306}
-    database: ${MYSQL_DB:campus_ai_delivery}
+    # 与数据源使用同一组连接参数，避免容器里 DB_HOST=mysql 而 CDC 还连 localhost
+    host: ${DB_HOST:localhost}
+    port: ${DB_PORT:3306}
+    database: ${DB_NAME:campus_ai_delivery}
     user: ${CAMPUS_CDC_USER:cdc}
     password: ${CAMPUS_CDC_PASSWORD:ENC(0L5LQypT7mBxcXGTn3dYER9oZsTTgP2sv1VAGOUbi+NNYNQYjTzxEAJ1lQeWBwe/)}
     server-id: ${CAMPUS_CDC_SERVER_ID:184054}
