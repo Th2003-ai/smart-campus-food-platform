@@ -10,5 +10,9 @@
     "esbenp.prettier-vscode",
     "EditorConfig.EditorConfig"
   ],
-  "unwantedRecommendations": []
+  "unwantedRecommendations": [
+    // Vetur 不认 <script setup>，会把 ChatPanel.vue 等组件整片标红
+    // （Cannot find module 'vue' / Cannot find name 'defineProps'），用 Volar 即可
+    "octref.vetur"
+  ]
 }
