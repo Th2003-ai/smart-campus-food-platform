@@ -58,14 +58,14 @@ INSERT INTO sys_menu (id, parent_id, menu_name, menu_type, path, component, perm
 -- ===== 商户端（目录） =====
 ('200',  '0',   '商户端',       0, NULL, NULL, NULL, 'Shop',          20, 1, 1),
 ('201',  '200', '店铺管理',     1, '/merchant/shop',       'views/merchant/Shop',     NULL, 'Shop',           10, 1, 1),
-('202',  '200', '菜品管理',     1, '/merchant/dish',       'views/merchant/Dish',     NULL, 'Dish',           20, 1, 1),
+('202',  '200', '菜品管理',     1, '/merchant/dishes',       'views/merchant/Dish',     NULL, 'Dish',           20, 1, 1),
 ('2021', '202', '上架菜品',     2, NULL, NULL, 'dish:create', NULL, 10, 1, 1),
 ('2022', '202', '库存调整',     2, NULL, NULL, 'dish:stock',  NULL, 20, 1, 1),
 ('203',  '200', '订单处理',     1, '/merchant/orders',     'views/merchant/Orders',   NULL, 'Tickets',        30, 1, 1),
 ('2031', '203', '接单',         2, NULL, NULL, 'order:accept', NULL, 10, 1, 1),
 ('2032', '203', '出餐',         2, NULL, NULL, 'order:ready',  NULL, 20, 1, 1),
 ('204',  '200', '评价管理',     1, '/merchant/reviews',    'views/merchant/Reviews',  NULL, 'ChatDotRound',   40, 1, 1),
-('205',  '200', 'AI经营分析',   1, '/merchant/ai-analysis','views/merchant/AiAnalysis', NULL, 'TrendCharts',  50, 1, 1),
+('205',  '200', 'AI经营分析',   1, '/merchant/ai-report','views/merchant/AiAnalysis', NULL, 'TrendCharts',  50, 1, 1),
 
 -- ===== 骑手端（目录） =====
 ('300',  '0',   '骑手端',       0, NULL, NULL, NULL, 'Bicycle',       30, 1, 1),
