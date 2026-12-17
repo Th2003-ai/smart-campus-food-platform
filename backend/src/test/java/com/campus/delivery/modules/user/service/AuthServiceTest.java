@@ -4,6 +4,7 @@ import com.campus.delivery.common.constant.RedisKeys;
 import com.campus.delivery.common.exception.BusinessException;
 import com.campus.delivery.common.util.PasswordGenerator;
 import com.campus.delivery.modules.admin.entity.SysRole;
+import com.campus.delivery.modules.admin.service.GroupPermissionService;
 import com.campus.delivery.modules.admin.service.PermissionService;
 import com.campus.delivery.modules.admin.service.RoleService;
 import com.campus.delivery.modules.delivery.service.DeliveryService;
@@ -60,6 +61,7 @@ class AuthServiceTest {
     @Mock private DeliveryService deliveryService;
     @Mock private PermissionService permissionService;
     @Mock private RoleService roleService;
+    @Mock private GroupPermissionService groupPermissionService;
     @Mock private ValueOperations<String, Object> valueOps;
 
     @InjectMocks private AuthService authService;
@@ -77,6 +79,9 @@ class AuthServiceTest {
         when(jwtUtils.generateToken(any())).thenReturn("jwt-token");
         when(jwtUtils.getExpireMinutes()).thenReturn(720L);
         when(permissionService.effectivePerms(anyString(), anyString())).thenReturn(Set.of("dish:read"));
+        // 角色来自用户组（禅道模式），默认给一个学生组，个别用例可覆盖
+        when(groupPermissionService.roleCodesOf(anyString())).thenReturn(List.of("STUDENT"));
+        when(groupPermissionService.privKeysOf(anyString())).thenReturn(Set.of("dish:read"));
     }
 
     // ------------------------------------------------------------------
@@ -90,7 +95,7 @@ class AuthServiceTest {
         user.setNickname("张三");
         user.setAvatar("a.png");
         when(sysUserMapper.selectOne(any())).thenReturn(user);
-        when(permissionService.roleCodesOf("u1")).thenReturn(List.of("STUDENT"));
+        when(groupPermissionService.roleCodesOf("u1")).thenReturn(List.of("STUDENT"));
         when(roleService.requireEnabled("STUDENT")).thenReturn(role("STUDENT", "学生", "STUDENT", "/student/home"));
 
         LoginResponse response = authService.login(login("s001", "secret1", "student"));
@@ -145,7 +150,7 @@ class AuthServiceTest {
     @DisplayName("登录入口与账号角色不匹配：拒绝")
     void login_roleMismatch() {
         when(sysUserMapper.selectOne(any())).thenReturn(user("u1", "s001", "STUDENT", 1));
-        when(permissionService.roleCodesOf("u1")).thenReturn(List.of("STUDENT"));
+        when(groupPermissionService.roleCodesOf("u1")).thenReturn(List.of("STUDENT"));
 
         assertThatThrownBy(() -> authService.login(login("s001", "secret1", "MERCHANT")))
                 .isInstanceOf(BusinessException.class)
@@ -156,7 +161,7 @@ class AuthServiceTest {
     @DisplayName("账号没有任何可用角色：拒绝登录")
     void login_noActiveRole() {
         when(sysUserMapper.selectOne(any())).thenReturn(user("u1", "s001", "STUDENT", 1));
-        when(permissionService.roleCodesOf("u1")).thenReturn(List.of("STUDENT"));
+        when(groupPermissionService.roleCodesOf("u1")).thenReturn(List.of("STUDENT"));
         when(roleService.requireEnabled("STUDENT")).thenThrow(new BusinessException(10031, "角色停用"));
 
         assertThatThrownBy(() -> authService.login(login("s001", "secret1", null)))
@@ -169,7 +174,7 @@ class AuthServiceTest {
     void login_primaryRoleDisabled_fallsBack() {
         SysUser user = user("u1", "s001", "STUDENT", 1);
         when(sysUserMapper.selectOne(any())).thenReturn(user);
-        when(permissionService.roleCodesOf("u1")).thenReturn(List.of("STUDENT", "MERCHANT"));
+        when(groupPermissionService.roleCodesOf("u1")).thenReturn(List.of("STUDENT", "MERCHANT"));
         when(roleService.requireEnabled("STUDENT")).thenThrow(new BusinessException(10031, "角色停用"));
         when(roleService.requireEnabled("MERCHANT")).thenReturn(role("MERCHANT", "商户", "MERCHANT", "/merchant/home"));
 
@@ -203,7 +208,7 @@ class AuthServiceTest {
                 .extracting("code").isEqualTo(401);
 
         when(sysUserMapper.selectById("u1")).thenReturn(user("u1", "s001", "STUDENT", 1));
-        when(permissionService.roleCodesOf("u1")).thenReturn(List.of("STUDENT"));
+        when(groupPermissionService.roleCodesOf("u1")).thenReturn(List.of("STUDENT"));
         assertThatThrownBy(() -> authService.switchRole("u1", "MERCHANT"))
                 .isInstanceOf(BusinessException.class)
                 .extracting("code").isEqualTo(403);
@@ -213,7 +218,7 @@ class AuthServiceTest {
     @DisplayName("切换身份成功：签发目标角色 Token")
     void switchRole_success() {
         when(sysUserMapper.selectById("u1")).thenReturn(user("u1", "s001", "STUDENT", 1));
-        when(permissionService.roleCodesOf("u1")).thenReturn(List.of("STUDENT", "MERCHANT"));
+        when(groupPermissionService.roleCodesOf("u1")).thenReturn(List.of("STUDENT", "MERCHANT"));
         when(roleService.requireEnabled("MERCHANT")).thenReturn(role("MERCHANT", "商户", "MERCHANT", "/m"));
         when(roleService.requireEnabled("STUDENT")).thenReturn(role("STUDENT", "学生", "STUDENT", "/s"));
 
