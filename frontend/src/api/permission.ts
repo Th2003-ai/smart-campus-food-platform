@@ -1,4 +1,4 @@
-import { del, get, post, put } from '@/utils/request'
+nopmimport { del, get, post, put } from '@/utils/request'
 
 /** 一条授权项 */
 export interface RolePermItem {
