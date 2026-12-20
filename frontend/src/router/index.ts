@@ -332,14 +332,6 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '暂无工作台' }
   },
 
-  // 文件上传下载演示页（独立入口，无需登录：/file-demo）
-  {
-    path: '/file-demo',
-    name: 'FileDemo',
-    component: () => import('@/views/file/FileDemo.vue'),
-    meta: { title: '文件上传下载演示' }
-  },
-
   // 缓存演示页（PPT 新增页对照：三兄弟 / 热 key / 静态字典），仅管理员
   {
     path: '/cache-demo',
@@ -362,6 +354,10 @@ router.beforeEach((to) => {
   const requiredRole = to.meta.role as string | undefined
 
   document.title = to.meta.title ? `${to.meta.title} · 智能 AI 校园外卖平台` : '智能 AI 校园外卖平台'
+
+  if (to.meta.requiresAuth && !userStore.isLogin) {
+    return { path: '/login', query: { redirect: to.fullPath } }
+  }
 
   if (!requiredRole) {
     return true

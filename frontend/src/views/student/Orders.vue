@@ -161,7 +161,7 @@ import type { UploadUserFile } from 'element-plus'
 import { cancelOrder, listMyOrders, type OrderVO } from '@/api/order'
 import { submitReview } from '@/api/review'
 import { dmThread } from '@/api/chat'
-import { batchUpload } from '@/api/file'
+import { smartUpload } from '@/api/file'
 import {
   canCancelOrder,
   canReviewOrder,
@@ -273,7 +273,7 @@ async function onSubmitReview() {
       .map((file) => file.raw)
       .filter((file): file is NonNullable<typeof file> => file != null)
     if (rawFiles.length > 0) {
-      const results = await batchUpload(rawFiles)
+      const results = await smartUpload(rawFiles)
       results
         .filter((item) => item.success && item.downloadUrl)
         .forEach((item) => images.push(item.downloadUrl as string))

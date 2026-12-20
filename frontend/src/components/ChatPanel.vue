@@ -95,7 +95,7 @@ import {
   type ChatMessage
 } from '@/api/chat'
 import { useUserStore } from '@/store/user'
-import { batchUpload, fileDownloadUrl } from '@/api/file'
+import { smartUpload, fileDownloadUrl } from '@/api/file'
 import { OrderSocket } from '@/utils/websocket'
 
 const props = withDefaults(
@@ -378,13 +378,13 @@ async function onPickImage(event: Event) {
     ElMessage.warning('只能发送图片')
     return
   }
-  if (file.size > 5 * 1024 * 1024) {
-    ElMessage.warning('图片不能超过 5MB')
+  if (file.size > 100 * 1024 * 1024) {
+    ElMessage.warning('图片不能超过 100MB')
     return
   }
   uploading.value = true
   try {
-    const [item] = await batchUpload([file])
+    const [item] = await smartUpload([file])
     if (!item?.success || !item.fileId) {
       ElMessage.error(item?.message || '图片上传失败')
       return

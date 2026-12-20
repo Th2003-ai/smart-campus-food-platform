@@ -1,4 +1,7 @@
 import axios, { type AxiosProgressEvent, type AxiosResponse } from 'axios'
+import SparkMD5 from 'spark-md5'
+
+import { TOKEN_KEY } from '@/utils/request'
 
 /**
  * 文件模块接口。
@@ -11,6 +14,16 @@ import axios, { type AxiosProgressEvent, type AxiosResponse } from 'axios'
 const BASE = import.meta.env.VITE_API_BASE_URL || '/api'
 
 const http = axios.create({ baseURL: BASE, timeout: 180000 })
+
+// 文件模块使用独立 axios 实例，但仍必须携带当前登录 Token：
+// 分片上传、合并、列表、删除接口都受 AuthInterceptor 保护。
+http.interceptors.request.use((config) => {
+  const token = sessionStorage.getItem(TOKEN_KEY)
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
 
 interface Result<T> {
   code: number
@@ -109,7 +122,7 @@ export function completeUpload(fileId: string) {
 }
 
 /** 4) 小文件批量上传 */
-export function batchUpload(files: File[], onProgress?: (percent: number) => void) {
+function batchUploadDirect(files: File[], onProgress?: (percent: number) => void) {
   const form = new FormData()
   files.forEach((file) => form.append('files', file))
   return unwrap<BatchItem[]>(
@@ -119,6 +132,103 @@ export function batchUpload(files: File[], onProgress?: (percent: number) => voi
       }
     })
   )
+}
+
+/** 小文件批量上传（保持原有接口行为） */
+export function batchUpload(files: File[], onProgress?: (percent: number) => void) {
+  return batchUploadDirect(files, onProgress)
+}
+
+const SMART_CHUNK_SIZE = 5 * 1024 * 1024
+
+/**
+ * 业务通用上传：
+ * - <= 5MB 走批量接口，适合聊天图片/评价图片等小文件
+ * - > 5MB 自动走分片上传 + 断点续传，避免大图/附件一次上传失败后重头开始
+ * 返回结构与 batchUpload 一致，业务调用方无需感知底层是批量还是分片。
+ */
+async function uploadLargeFile(file: File, onProgress?: (percent: number) => void): Promise<BatchItem> {
+  const md5 = SparkMD5.ArrayBuffer.hash(await file.arrayBuffer())
+  const init = await initChunkUpload({
+    fileName: file.name,
+    fileSize: file.size,
+    md5,
+    chunkSize: SMART_CHUNK_SIZE
+  })
+  if (init.instant) {
+    onProgress?.(100)
+    return {
+      fileName: init.fileName,
+      fileSize: init.fileSize,
+      success: true,
+      fileId: init.fileId,
+      downloadUrl: init.downloadUrl
+    }
+  }
+  const uploaded = new Set(init.uploaded)
+  const total = init.chunkTotal
+  for (let index = 0; index < total; index++) {
+    if (uploaded.has(index)) continue
+    const blob = file.slice(index * init.chunkSize, (index + 1) * init.chunkSize)
+    const chunkMd5 = SparkMD5.ArrayBuffer.hash(await blob.arrayBuffer())
+    let lastError: unknown
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const form = new FormData()
+        form.append('fileId', init.fileId)
+        form.append('chunkIndex', String(index))
+        form.append('chunkMd5', chunkMd5)
+        form.append('file', blob, `${file.name}.part${index}`)
+        await uploadChunk(form, (percent) => {
+          onProgress?.(Math.round(((index + percent / 100) / total) * 100))
+        })
+        lastError = undefined
+        break
+      } catch (error) {
+        lastError = error
+        const retryable = error instanceof FileApiError && error.code === CODE_CHUNK_MD5_MISMATCH
+        if (!retryable) throw error
+      }
+    }
+    if (lastError) throw lastError
+  }
+  const done = await completeUpload(init.fileId)
+  onProgress?.(100)
+  return {
+    fileName: done.fileName,
+    fileSize: done.fileSize,
+    success: true,
+    fileId: done.id,
+    downloadUrl: done.downloadUrl
+  }
+}
+
+/** 聊天图片、评价图片等业务上传入口：自动选择批量或分片续传 */
+export async function smartUpload(files: File[], onProgress?: (percent: number) => void): Promise<BatchItem[]> {
+  const results: BatchItem[] = []
+  for (const file of files) {
+    try {
+      if (file.size > SMART_CHUNK_SIZE) {
+        results.push(await uploadLargeFile(file, onProgress))
+      } else {
+        const [item] = await batchUploadDirect([file], onProgress)
+        results.push(item ?? {
+          fileName: file.name,
+          fileSize: file.size,
+          success: false,
+          message: '上传失败'
+        })
+      }
+    } catch (error) {
+      results.push({
+        fileName: file.name,
+        fileSize: file.size,
+        success: false,
+        message: error instanceof Error ? error.message : String(error)
+      })
+    }
+  }
+  return results
 }
 
 /** 5) 文件列表 */
