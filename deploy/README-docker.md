@@ -13,12 +13,15 @@
 
 ## 首次部署
 
-前提：本机已安装 Docker Desktop / Docker Engine 和 Compose v2。
+前提：本机已安装 Docker Desktop / Docker Engine 和 Compose v2（本机实测环境为 WSL2 Ubuntu 内的 Docker Engine 29.1.3 + Compose 2.40.3，不需要 Docker Desktop，做法见 `docs/24-Docker容器化部署与一键运行.md`）。
 
-> 当前开发机未安装 Docker，所以本目录的 Dockerfile / compose 已经生成，但尚未在本机实际运行验证；请在装有 Docker 的机器上首次执行并检查 `docker compose ps` 和日志。
+> 本编排已在本机实际跑通（2026-12-20）：`docker compose up -d` 后 7 个容器全部 healthy；
+> `http://localhost:8088` 首页 200、学生/管理员登录 200、ES 中文搜索命中（麻辣→麻辣烫、土豆丝→酸辣土豆丝）、
+> RabbitMQ 管理台 200；`docker stop campus-backend1` 后 Nginx 自动切到 backend2。
+> 验证明细与排障见 `docs/24-Docker容器化部署与一键运行.md`。
 
 ```powershell
-cd D:\SE\smart-campus-food-platform-main
+cd D:\SE\campus-ai-delivery
 
 # 可选：修改环境变量（至少确认数据库密码、Jasypt 口令）
 Copy-Item .env.example .env
