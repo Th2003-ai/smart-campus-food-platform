@@ -60,3 +60,8 @@ __pycache__/
 .DS_Store
 Thumbs.db
 desktop.ini
+
+# 本地镜像归档，不提交 Git（体积过大）
+deploy/handoff/campus-images.tar
+deploy/handoff/*.zip
+deploy/handoff/*.baiduyun.uploading.cfg

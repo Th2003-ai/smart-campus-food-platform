@@ -11,6 +11,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /build/target/campus-ai-delivery-backend-0.1.0.jar app.jar
+COPY --from=build /build/models ./models
 RUN mkdir -p /app/uploads /app/logs
 EXPOSE 8080
 ENV TZ=Asia/Shanghai

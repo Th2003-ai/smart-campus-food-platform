@@ -53,18 +53,32 @@
           <el-button type="primary" round @click="onSearch">搜索</el-button>
         </div>
 
-        <nav v-if="!hasSidebar" class="header-nav">
-          <router-link
-            v-for="item in navItems"
+          <nav v-if="!hasSidebar" class="header-nav">
+            <router-link
+              v-for="item in navItems"
             :key="item.path"
             :to="item.path"
             class="nav-item"
             :class="{ active: isActive(item.path) }"
           >
             {{ item.label }}
-            <span v-if="badgeOf(item.path)" class="nav-badge">{{ badgeOf(item.path) }}</span>
-          </router-link>
-        </nav>
+              <span v-if="badgeOf(item.path)" class="nav-badge">{{ badgeOf(item.path) }}</span>
+            </router-link>
+          </nav>
+
+          <!-- 手机端替代侧边栏的横向导航（桌面端隐藏） -->
+          <nav v-if="hasSidebar" class="header-nav sidebar-mobile-nav">
+            <router-link
+              v-for="item in navItems"
+              :key="item.path"
+              :to="item.path"
+              class="nav-item"
+              :class="{ active: isActive(item.path) }"
+            >
+              {{ item.label }}
+              <span v-if="badgeOf(item.path)" class="nav-badge">{{ badgeOf(item.path) }}</span>
+            </router-link>
+          </nav>
 
         <div class="header-actions">
           <el-dropdown v-if="multiRole" @command="onSwitchRole">
@@ -395,7 +409,7 @@ onUnmounted(() => {
 }
 
 /* ---------------- 侧栏（商户 / 管理） ---------------- */
-.shell-aside {
+  .shell-aside {
   width: 216px;
   flex: 0 0 216px;
   background: var(--shell-aside-bg, #fff);
@@ -656,6 +670,10 @@ onUnmounted(() => {
   .header-search {
     display: none;
   }
+  /* 手机端横向导航默认隐藏，仅在窄屏显示 */
+  .sidebar-mobile-nav {
+    display: none;
+  }
 }
 
 /* 再窄：顶部改成两行，操作区第一行、导航第二行，导航自动换行，绝不会被裁掉
@@ -700,11 +718,25 @@ onUnmounted(() => {
   }
 }
 
-@media (max-width: 900px) {
-  .header-nav,
-  .location {
-    display: none;
-  }
+  @media (max-width: 900px) {
+    .shell-aside {
+      display: none;
+    }
+    .header-nav,
+    .location {
+      display: none;
+    }
+    .header-nav.sidebar-mobile-nav {
+      display: flex;
+      order: 10;
+      flex: 1 1 100%;
+      width: 100%;
+      flex-wrap: wrap;
+      row-gap: 4px;
+      gap: 4px 10px;
+      overflow-x: visible;
+      padding-bottom: 2px;
+    }
   .shell-header {
     padding: 0 14px;
     gap: 10px;

@@ -158,3 +158,62 @@ body {
   transform: translateY(-50%);
   background: var(--campus-primary, #2f6bff);
 }
+
+/* ================= 手机端基础适配 ================= */
+@media (max-width: 768px) {
+  html, body {
+    overflow-x: hidden;
+  }
+  .page {
+    padding: 0 !important;
+  }
+  .el-card__header {
+    padding: 12px 14px;
+  }
+  .el-card__body {
+    padding: 12px 14px;
+  }
+  .el-dialog {
+    width: 94vw !important;
+    max-width: 94vw !important;
+    margin-top: 4vh !important;
+  }
+  .el-message-box {
+    width: 92vw !important;
+    max-width: 92vw !important;
+  }
+  .el-row {
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+  }
+  .el-col {
+    flex: 0 0 100% !important;
+    max-width: 100% !important;
+    margin-bottom: 10px;
+  }
+  .el-table {
+    font-size: 12px;
+  }
+  .el-table .cell {
+    padding: 0 6px;
+  }
+  .el-pagination {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .header-actions {
+    gap: 4px;
+  }
+  .header-actions .el-button {
+    padding: 6px 8px;
+  }
+  .user-chip {
+    max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .shell-main {
+    padding-bottom: 84px;
+  }
+}
