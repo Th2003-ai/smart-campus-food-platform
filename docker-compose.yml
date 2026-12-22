@@ -195,13 +195,13 @@ services:
       start_period: 30s
     restart: unless-stopped
 
-    nginx:
-      build:
-        context: .
-        dockerfile: frontend/Dockerfile
-        args:
-          VITE_AMAP_JS_KEY: ${VITE_AMAP_JS_KEY:-}
-          VITE_AMAP_SECURITY_CODE: ${VITE_AMAP_SECURITY_CODE:-}
+  nginx:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_AMAP_JS_KEY: ${VITE_AMAP_JS_KEY:-}
+        VITE_AMAP_SECURITY_CODE: ${VITE_AMAP_SECURITY_CODE:-}
     container_name: campus-nginx
     depends_on:
       backend1:
