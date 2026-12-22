@@ -759,3 +759,32 @@ CREATE TABLE sys_menu (
 -- =====================================================================
 -- 建表完成：共 36 张表
 -- =====================================================================
+
+-- 售后申请单（2026-12-22）
+CREATE TABLE after_sale (
+    id              VARCHAR(32)  NOT NULL,
+    after_sale_no   VARCHAR(32)  NOT NULL,
+    order_id        VARCHAR(32)  NOT NULL,
+    order_no        VARCHAR(64)           DEFAULT NULL,
+    user_id         VARCHAR(32)  NOT NULL,
+    merchant_id     VARCHAR(32)  NOT NULL,
+    type            VARCHAR(16)  NOT NULL DEFAULT 'REFUND',
+    reason          VARCHAR(200) NOT NULL,
+    description     VARCHAR(500)          DEFAULT NULL,
+    evidence        TEXT                  DEFAULT NULL,
+    apply_amount    DECIMAL(10,2) NOT NULL DEFAULT 0,
+    approved_amount DECIMAL(10,2)         DEFAULT NULL,
+    status          TINYINT      NOT NULL DEFAULT 0,
+    merchant_reply  VARCHAR(500)          DEFAULT NULL,
+    platform_reply  VARCHAR(500)          DEFAULT NULL,
+    handler_id      VARCHAR(32)           DEFAULT NULL,
+    create_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    update_time     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    finish_time     DATETIME              DEFAULT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_after_sale_no (after_sale_no),
+    KEY idx_after_sale_order (order_id),
+    KEY idx_after_sale_user (user_id),
+    KEY idx_after_sale_merchant (merchant_id),
+    KEY idx_after_sale_status (status)
+) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT ='售后申请单';

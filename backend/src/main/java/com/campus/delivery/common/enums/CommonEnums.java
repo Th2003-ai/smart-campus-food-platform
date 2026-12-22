@@ -90,10 +90,10 @@ public final class CommonEnums {
 
     /** 工单状态 */
     @Getter
-    public enum TicketStatus {
-        WAITING(0, "待处理"),
-        PROCESSING(1, "处理中"),
-        CLOSED(2, "已关闭");
+      public enum TicketStatus {
+          WAITING(0, "待处理"),
+          PROCESSING(1, "处理中"),
+          CLOSED(2, "已关闭");
 
         private final Integer code;
         private final String desc;
@@ -103,4 +103,22 @@ public final class CommonEnums {
             this.desc = desc;
         }
     }
-}
+
+      /** 售后申请状态 */
+      @Getter
+      public enum AfterSaleStatus {
+          PENDING_MERCHANT(0, "待商家处理"),
+          PENDING_PLATFORM(1, "待平台仲裁"),
+          REFUNDED(2, "已退款"),
+          REJECTED(3, "已驳回"),
+          CANCELED(4, "已撤销");
+
+          private final Integer code;
+          private final String desc;
+
+          AfterSaleStatus(Integer code, String desc) {
+              this.code = code;
+              this.desc = desc;
+          }
+      }
+  }

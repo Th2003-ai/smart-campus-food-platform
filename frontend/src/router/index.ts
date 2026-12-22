@@ -94,6 +94,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '订单详情' }
       },
       {
+        path: 'after-sales',
+        name: 'StudentAfterSales',
+        component: () => import('@/views/student/AfterSales.vue'),
+        meta: { title: '售后服务' }
+      },
+      {
         path: 'diet-report',
         name: 'StudentDietReport',
         component: () => import('@/views/student/DietReport.vue'),
@@ -174,6 +180,12 @@ const routes: RouteRecordRaw[] = [
         name: 'MerchantStock',
         component: () => import('@/views/merchant/Stock.vue'),
         meta: { title: '库存管理' }
+      },
+      {
+        path: 'after-sales',
+        name: 'MerchantAfterSales',
+        component: () => import('@/views/merchant/AfterSales.vue'),
+        meta: { title: '售后管理' }
       }
     ]
   },
@@ -260,6 +272,12 @@ const routes: RouteRecordRaw[] = [
         name: 'AdminTickets',
         component: () => import('@/views/admin/Tickets.vue'),
         meta: { title: '客服工单' }
+      },
+      {
+        path: 'after-sales',
+        name: 'AdminAfterSales',
+        component: () => import('@/views/admin/AfterSales.vue'),
+        meta: { title: '售后仲裁' }
       },
       {
         path: 'support',

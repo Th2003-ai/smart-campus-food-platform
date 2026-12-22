@@ -420,3 +420,12 @@ DELETE FROM sys_group_priv WHERE module='admintask' AND method='run';
 INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GADMIN','admintask','run');
 DELETE FROM sys_group_priv WHERE module='admintask' AND method='toggle';
 INSERT INTO sys_group_priv (group_id,module,method) VALUES ('GADMIN','admintask','toggle');
+
+-- 售后闭环权限（2026-12-22）
+DELETE FROM sys_group_priv WHERE (module = 'aftersale' AND method IN ('apply','list','cancel'))
+  OR (module = 'merchantaftersale' AND method IN ('list','approve','reject'))
+  OR (module = 'adminaftersale' AND method IN ('list','arbitrate'));
+INSERT INTO sys_group_priv (group_id, module, method) VALUES
+('GSTUDENT','aftersale','apply'),('GSTUDENT','aftersale','list'),('GSTUDENT','aftersale','cancel'),
+('GMERCHANT','merchantaftersale','list'),('GMERCHANT','merchantaftersale','approve'),('GMERCHANT','merchantaftersale','reject'),
+('GADMIN','adminaftersale','list'),('GADMIN','adminaftersale','arbitrate');
