@@ -120,7 +120,7 @@
         <el-button
           v-if="canReviewOrder(vo.order.orderStatus)"
           type="primary"
-          @click="router.push('/student/orders')"
+          @click="router.push({ path: '/student/orders', query: { review: vo.order.id } })"
         >
           去评价
         </el-button>

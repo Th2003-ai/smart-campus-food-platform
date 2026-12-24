@@ -154,7 +154,7 @@
 
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { UploadUserFile } from 'element-plus'
 
@@ -174,6 +174,7 @@ import { dishCover } from '@/utils/image'
 import OrderChat from '@/components/OrderChat.vue'
 
 const router = useRouter()
+const route = useRoute()
 
 const chatVisible = ref(false)
 const chatOrderId = ref('')
@@ -301,7 +302,16 @@ async function onSubmitReview() {
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  // 从订单详情点击“去评价”时，带上 review=orderId，直接打开该订单的评价弹窗
+  const reviewId = typeof route.query.review === 'string' ? route.query.review : ''
+  if (reviewId) {
+    openReview(reviewId)
+    // 清掉 query，避免刷新页面时重复弹出
+    await router.replace({ path: '/student/orders' })
+  }
+})
 </script>
 
 <style scoped>
