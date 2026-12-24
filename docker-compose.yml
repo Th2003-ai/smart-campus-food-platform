@@ -199,9 +199,12 @@ services:
     build:
       context: .
       dockerfile: frontend/Dockerfile
-      args:
-        VITE_AMAP_JS_KEY: ${VITE_AMAP_JS_KEY:-}
-        VITE_AMAP_SECURITY_CODE: ${VITE_AMAP_SECURITY_CODE:-}
+        args:
+          VITE_AMAP_JS_KEY: ${VITE_AMAP_JS_KEY:-}
+          VITE_AMAP_SECURITY_CODE: ${VITE_AMAP_SECURITY_CODE:-}
+          VITE_LOGIN_SMS_DEMO: ${VITE_LOGIN_SMS_DEMO:-}
+          VITE_LOGIN_SMS_DEMO_ACCOUNT: ${VITE_LOGIN_SMS_DEMO_ACCOUNT:-}
+          VITE_LOGIN_SMS_DEMO_PASSWORD: ${VITE_LOGIN_SMS_DEMO_PASSWORD:-}
     container_name: campus-nginx
     depends_on:
       backend1:
